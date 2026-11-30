@@ -61,7 +61,7 @@ ATT_TEST(ref) {
 
     ATT_ASSERT(slate_ref(&map, "key", &ref), SLATE_INSERTED, "a missing key is inserted");
     ATT_ASSERT_TRUE(ref != NULL, "the reference is set");
-    ATT_ASSERT(*ref, NULL, "a new entry starts with a NULL value");
+    ATT_ASSERT_TRUE(*ref == NULL, "a new entry starts with a NULL value");
     ATT_ASSERT(slate_length(&map), 1, "the inserted key is counted");
 
     *ref = SLATE_FROM_INT(42);
@@ -140,7 +140,7 @@ ATT_TEST(set_previous) {
     slate(&map);
 
     ATT_ASSERT(slate_set(&map, "key", SLATE_FROM_INT(1), &previous), SLATE_OK, "a new key is set");
-    ATT_ASSERT(previous, NULL, "a new key has no previous value");
+    ATT_ASSERT_TRUE(previous == NULL, "a new key has no previous value");
 
     ATT_ASSERT(slate_set(&map, "key", SLATE_FROM_INT(2), &previous), SLATE_OK, "a key is replaced");
     ATT_ASSERT(SLATE_TO_INT(previous), 1, "the replaced value is returned");
