@@ -25,10 +25,10 @@ extern "C" {
 #include <stdint.h>
 
 #define SLATE_VERSION_MAJOR 0
-#define SLATE_VERSION_MINOR 2
+#define SLATE_VERSION_MINOR 3
 #define SLATE_VERSION_REVISION 0
 
-#define SLATE_VERSION "0.2.0"
+#define SLATE_VERSION "0.3.0"
 
 #ifndef SLATE_API
 #define SLATE_API

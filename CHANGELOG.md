@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Fixed
+
+## [0.3.0] - 2026-11-30
+
+### Added
 - `slate_ref` / `slate_ref_bytes` / `slate_ref_i64` / `slate_ref_u64`: find or insert a key and get
   a pointer to its stored value, plus the `SLATE_INSERTED` result code and the `SLATE_REF` macro.
 - `SLATE_FROM_INT` / `SLATE_FROM_UINT` / `SLATE_TO_INT` / `SLATE_TO_UINT` to store integers in
@@ -22,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rewrite values in place.
 
 ### Fixed
+- Wrong CHANGELOG links
 
 ## [0.2.0] - 2026-11-30
 
@@ -39,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release
 
-[Unreleased]: https://github.com/zaerl/slate/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/zaerl/slate/compare/v0.2.0...v0.1.0
+[Unreleased]: https://github.com/zaerl/slate/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/zaerl/slate/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/zaerl/slate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zaerl/mojibake/releases/tag/v0.1.0
