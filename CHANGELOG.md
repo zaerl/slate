@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New tests
 
 ### Changed
-- Keys up to 11 bytes are stored inside the slot and cost no applocation.
+- Keys up to 11 bytes are stored inside the slot and cost no allocation.
 
 ### Fixed
 - MSVC C4701 warning in the probe test
