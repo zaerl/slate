@@ -25,20 +25,24 @@ extern "C" {
 #include <stdint.h>
 
 #define SLATE_VERSION_MAJOR 0
-#define SLATE_VERSION_MINOR 1
+#define SLATE_VERSION_MINOR 2
 #define SLATE_VERSION_REVISION 0
 
-#define SLATE_VERSION "0.1.0"
+#define SLATE_VERSION "0.2.0"
 
 #ifndef SLATE_API
 #define SLATE_API
 #endif
 
+// Keys up to this many bytes are stored inside the slot (with their terminating NUL), so they need
+// no allocation.
+#define SLATE_INLINE_KEY_MAX 11
+
 typedef struct slate_slot_s {
     // Keys are byte sequences of key_length bytes.
-    char *key;
-    void *value;
+    char key[SLATE_INLINE_KEY_MAX + 1];
     uint32_t key_length;
+    void *value;
 } slate_slot_s;
 
 typedef struct slate_group_s {
@@ -259,15 +263,10 @@ static uint64_t slate_group_match_deleted(uint64_t ctrl) {
     return ctrl & (ctrl << 1) & SLATE_CTRL_MSBS;
 }
 
-// Write one slot: replace its control byte (a fingerprint or a marker) and store the key, its
-// length, and the value.
-static inline void slate_slot_write(slate_group_s* group, int slot, uint8_t ctrl,
-    char* key, uint32_t key_length, void* value) {
+// Replace one slot's control byte with a fingerprint or a marker.
+static inline void slate_ctrl_set(slate_group_s* group, int slot, uint8_t ctrl) {
     group->ctrl &= ~((uint64_t)0xFF << (slot * 8));
     group->ctrl |= (uint64_t)ctrl << (slot * 8);
-    group->slots[slot].key = key;
-    group->slots[slot].key_length = key_length;
-    group->slots[slot].value = value;
 }
 
 static uint64_t slate_atomic_load(volatile uint64_t* target) {
@@ -512,6 +511,21 @@ static uint64_t slate_hash(const void* input, size_t length, uint64_t seed) {
     return hash;
 }
 
+// The key bytes of an occupied slot, wherever they are stored. Inline keys point into the slot, so
+// the pointer is valid only until the map is next modified.
+static inline const char* slate_slot_key(const slate_slot_s* slot) {
+    if(slot->key_length <= SLATE_INLINE_KEY_MAX) {
+        return slot->key;
+    }
+
+    const char* heap;
+
+    // We need to memcpy the data.
+    memcpy((void*)&heap, slot->key, sizeof(heap));
+
+    return heap;
+}
+
 // Duplicate an owned copy of a key. This is similar to `strdup`.
 static char* slate_key_dup(const void* key, uint32_t key_length) {
     char* copy = (char*)SLATE_MALLOC((size_t)key_length + 1);
@@ -521,15 +535,44 @@ static char* slate_key_dup(const void* key, uint32_t key_length) {
     }
 
     memcpy(copy, key, key_length);
+
     // Add a terminating NUL byte, so string keys stay "printable".
     copy[key_length] = '\0';
 
     return copy;
 }
 
+// Store an owned copy of a key in a slot: inline when it fits, on the heap otherwise. The slot is
+// untouched on failure.
+static int slate_key_store(slate_slot_s* slot, const void* key, uint32_t key_length) {
+    if(key_length <= SLATE_INLINE_KEY_MAX) {
+        memcpy(slot->key, key, key_length);
+        slot->key[key_length] = '\0';
+    } else {
+        char* copy = slate_key_dup(key, key_length);
+
+        if(!copy) {
+            return SLATE_ERROR_ALLOC;
+        }
+
+        memcpy(slot->key, (const void*)&copy, sizeof(copy));
+    }
+
+    slot->key_length = key_length;
+
+    return SLATE_OK;
+}
+
+// Free the heap copy of an occupied slot's key, if it has one.
+static inline void slate_key_release(slate_slot_s* slot) {
+    if(slot->key_length > SLATE_INLINE_KEY_MAX) {
+        SLATE_FREE((void*)slate_slot_key(slot));
+    }
+}
+
 // True when a slot holds exactly this key.
 static inline int slate_key_equal(const slate_slot_s* slot, const void* key, uint32_t key_length) {
-    return slot->key_length == key_length && memcmp(slot->key, key, key_length) == 0;
+    return slot->key_length == key_length && memcmp(slate_slot_key(slot), key, key_length) == 0;
 }
 
 // Free one table with all its owned resources.
@@ -547,7 +590,7 @@ static int slate_table_free(slate_table_s* table) {
 
                 // Occupied slots (high bit clear) own their key copy.
                 if((ctrl & SLATE_EMPTY) == 0) {
-                    SLATE_FREE(group->slots[k].key);
+                    slate_key_release(&group->slots[k]);
                 }
             }
         }
@@ -595,7 +638,8 @@ static slate_table_s* slate_table_alloc(int groups, uint8_t local_depth) {
     return table;
 }
 
-// Clone one table: struct copy, groups memcpy, then an owned copy of every key.
+// Clone one table: struct copy, groups memcpy (which already copies inline keys), then an owned
+// copy of every heap key.
 static slate_table_s* slate_table_clone(const slate_table_s* source) {
     size_t groups_size = (size_t)(source->capacity / 8) * sizeof(slate_group_s);
     slate_table_s* table = (slate_table_s*)SLATE_MALLOC(sizeof(slate_table_s));
@@ -621,7 +665,15 @@ static slate_table_s* slate_table_clone(const slate_table_s* source) {
 
         while(occupied) {
             int i = slate_ctz64(occupied) >> 3;
-            char* copy = slate_key_dup(group->slots[i].key, group->slots[i].key_length);
+            slate_slot_s* slot = &group->slots[i];
+
+            if(slot->key_length <= SLATE_INLINE_KEY_MAX) {
+                occupied &= occupied - 1;
+
+                continue;
+            }
+
+            char* copy = slate_key_dup(slate_slot_key(slot), slot->key_length);
 
             if(!copy) {
                 // The slots still holding source key pointers become empty, so freeing the partial
@@ -643,7 +695,7 @@ static slate_table_s* slate_table_clone(const slate_table_s* source) {
                 return NULL;
             }
 
-            group->slots[i].key = copy;
+            memcpy(slot->key, (const void*)&copy, sizeof(copy));
             occupied &= occupied - 1;
         }
     }
@@ -707,9 +759,10 @@ static int slate_dir_alloc(slate_s* map, int length, int groups) {
     return SLATE_OK;
 }
 
-// Place an already-owned key into a group array by its hash, with no existence check.
+// Move an occupied slot into a group array by its hash, with no existence check. The struct copy
+// carries inline key bytes and heap key pointers alike, so no key is reallocated.
 static void slate_place_slot(slate_group_s* groups, uint64_t group_count, uint64_t hash,
-    char* key, uint32_t key_length, void* value) {
+    const slate_slot_s* source) {
     uint64_t mask = group_count - 1;
     uint64_t position = (hash >> (64 - SLATE_H1_BITS)) & mask;
     uint8_t h2 = (uint8_t)(hash & 0x7F);
@@ -719,7 +772,10 @@ static void slate_place_slot(slate_group_s* groups, uint64_t group_count, uint64
         uint64_t empty = slate_group_match_empty(group->ctrl);
 
         if(empty) {
-            slate_slot_write(group, slate_ctz64(empty) >> 3, h2, key, key_length, value);
+            int slot = slate_ctz64(empty) >> 3;
+
+            slate_ctrl_set(group, slot, h2);
+            group->slots[slot] = *source;
 
             // Found an empty slot and placed the key there.
             return;
@@ -808,8 +864,9 @@ static int slate_table_split(slate_s* map, slate_table_s* table) {
         return SLATE_ERROR_ALLOC;
     }
 
-    // Redistribute by the first H1 bit the children disagree on: 0 goes left, 1 goes right. Keys
-    // move by pointer; deleted slots are dropped.
+    // Redistribute by the first H1 bit the children disagree on: 0 goes left, 1 goes right. Slots
+    // move whole (inline bytes or heap pointer), so no key is reallocated. Deleted slots are
+    // dropped.
     for(int j = 0; j < groups; ++j) {
         slate_group_s* group = &table->groups[j];
 
@@ -820,14 +877,12 @@ static int slate_table_split(slate_s* map, slate_table_s* table) {
                 continue;
             }
 
-            char* slot_key = group->slots[k].key;
-            uint32_t slot_key_length = group->slots[k].key_length;
-            uint64_t hash = slate_hash(slot_key, slot_key_length, map->seed);
+            const slate_slot_s* slot = &group->slots[k];
+            uint64_t hash = slate_hash(slate_slot_key(slot), slot->key_length, map->seed);
             uint64_t h1 = hash >> (64 - SLATE_H1_BITS);
             slate_table_s* target = (h1 >> (SLATE_H1_BITS - new_depth)) & 1 ? right : left;
 
-            slate_place_slot(target->groups, (uint64_t)groups, hash, slot_key,
-                slot_key_length, group->slots[k].value);
+            slate_place_slot(target->groups, (uint64_t)groups, hash, slot);
             ++target->used;
         }
     }
@@ -841,7 +896,7 @@ static int slate_table_split(slate_s* map, slate_table_s* table) {
         map->dir[start + i] = i < count / 2 ? left : right;
     }
 
-    // The keys moved by pointer, so only the parent's shell is freed.
+    // The keys moved with their slots, so only the parent's shell is freed.
     SLATE_FREE(table->groups);
     SLATE_FREE(table);
 
@@ -884,12 +939,10 @@ static int slate_table_grow(slate_s* map, slate_table_s* table) {
                 continue;
             }
 
-            char* slot_key = old_group->slots[k].key;
-            uint32_t slot_key_length = old_group->slots[k].key_length;
-            uint64_t hash = slate_hash(slot_key, slot_key_length, map->seed);
+            const slate_slot_s* slot = &old_group->slots[k];
+            uint64_t hash = slate_hash(slate_slot_key(slot), slot->key_length, map->seed);
 
-            slate_place_slot(groups, (uint64_t)new_group_count, hash, slot_key,
-                slot_key_length, old_group->slots[k].value);
+            slate_place_slot(groups, (uint64_t)new_group_count, hash, slot);
 
             ++moved;
         }
@@ -912,8 +965,9 @@ static int slate_table_grow(slate_s* map, slate_table_s* table) {
 static void slate_slot_delete(slate_s* map, slate_table_s* table, slate_group_s* group, int slot) {
     uint64_t empty = slate_group_match_empty(group->ctrl);
 
-    SLATE_FREE(group->slots[slot].key);
-    slate_slot_write(group, slot, empty ? SLATE_EMPTY : SLATE_DELETED, NULL, 0, NULL);
+    slate_key_release(&group->slots[slot]);
+    slate_ctrl_set(group, slot, empty ? SLATE_EMPTY : SLATE_DELETED);
+    memset(&group->slots[slot], 0, sizeof(slate_slot_s));
 
     if(empty) {
         ++table->grow_left;
@@ -1049,7 +1103,7 @@ SLATE_API int slate_clear(slate_s* map) {
             uint64_t occupied = ~group->ctrl & SLATE_CTRL_MSBS;
 
             while(occupied) {
-                SLATE_FREE(group->slots[slate_ctz64(occupied) >> 3].key);
+                slate_key_release(&group->slots[slate_ctz64(occupied) >> 3]);
                 occupied &= occupied - 1;
             }
 
@@ -1128,7 +1182,7 @@ SLATE_API int slate_compact(slate_s* map) {
             while(occupied) {
                 int i = slate_ctz64(occupied) >> 3;
                 slate_slot_s* slot = &group->slots[i];
-                uint64_t hash = slate_hash(slot->key, slot->key_length, map->seed);
+                uint64_t hash = slate_hash(slate_slot_key(slot), slot->key_length, map->seed);
                 uint64_t h1 = hash >> (64 - SLATE_H1_BITS);
                 slate_table_s* target = map->dir[h1 >> (SLATE_H1_BITS - map->global_depth)];
 
@@ -1147,8 +1201,7 @@ SLATE_API int slate_compact(slate_s* map) {
                     target = map->dir[h1 >> (SLATE_H1_BITS - map->global_depth)];
                 }
 
-                slate_place_slot(target->groups, (uint64_t)(target->capacity / 8), hash,
-                    slot->key, slot->key_length, slot->value);
+                slate_place_slot(target->groups, (uint64_t)(target->capacity / 8), hash, slot);
                 ++target->used;
                 occupied &= occupied - 1;
             }
@@ -1167,7 +1220,7 @@ SLATE_API int slate_compact(slate_s* map) {
         table->grow_left = table->used >= budget ? 0 : (uint16_t)(budget - table->used);
     }
 
-    // The keys moved by pointer: free only the old shells.
+    // The keys moved with their slots: free only the old shells.
     slate_dir_free_shells(old_dir, old_dir_length);
 
     return SLATE_OK;
@@ -1309,13 +1362,14 @@ retry:;
                 goto retry;
             }
 
-            char* copy = slate_key_dup(key, key_length);
+            int slot = slate_ctz64(empty) >> 3;
 
-            if(!copy) {
+            if(slate_key_store(&group->slots[slot], key, key_length) != SLATE_OK) {
                 return SLATE_ERROR_ALLOC;
             }
 
-            slate_slot_write(group, slate_ctz64(empty) >> 3, h2, copy, key_length, value);
+            slate_ctrl_set(group, slot, h2);
+            group->slots[slot].value = value;
 
             ++table->used;
             ++map->used;
@@ -1333,13 +1387,12 @@ retry:;
 
     // The full probe found no empty slot (or broke out early to reuse a tombstone).
     if(deleted_group) {
-        char* copy = slate_key_dup(key, key_length);
-
-        if(!copy) {
+        if(slate_key_store(&deleted_group->slots[deleted_slot], key, key_length) != SLATE_OK) {
             return SLATE_ERROR_ALLOC;
         }
 
-        slate_slot_write(deleted_group, deleted_slot, h2, copy, key_length, value);
+        slate_ctrl_set(deleted_group, deleted_slot, h2);
+        deleted_group->slots[deleted_slot].value = value;
 
         ++table->used;
         ++map->used;
@@ -1546,7 +1599,7 @@ SLATE_API int slate_delete_if(slate_s* map, slate_delete_if_fn callback, void* d
                 int i = slate_ctz64(occupied) >> 3;
                 slate_slot_s* slot = &group->slots[i];
 
-                if(callback(slot->key, slot->key_length, slot->value, data) != 0) {
+                if(callback(slate_slot_key(slot), slot->key_length, slot->value, data) != 0) {
                     slate_slot_delete(map, table, group, i);
                 }
 
@@ -1585,7 +1638,8 @@ SLATE_API int slate_equal(slate_s* first, slate_s* second) {
                 slate_slot_s* slot = &group->slots[i];
                 void* value = NULL;
 
-                if(slate_get_bytes(second, slot->key, slot->key_length, &value) != SLATE_OK
+                if(slate_get_bytes(second, slate_slot_key(slot), slot->key_length, &value)
+                    != SLATE_OK
                     || value != slot->value) {
                     return 0;
                 }
@@ -1619,8 +1673,8 @@ SLATE_API int slate_each(slate_s* map, slate_each_fn callback, void* data) {
 
             while(occupied) {
                 int i = slate_ctz64(occupied) >> 3;
-                int stop = callback(group->slots[i].key, group->slots[i].key_length,
-                    group->slots[i].value, data);
+                const slate_slot_s* slot = &group->slots[i];
+                int stop = callback(slate_slot_key(slot), slot->key_length, slot->value, data);
 
                 // If the callback returns a non-zero value, stop iteration and return that value.
                 if(stop != 0) {

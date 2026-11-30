@@ -5,9 +5,24 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "helpers.h"
 #include "../src/slate.h"
+
+// The key bytes of an occupied slot. A private mirror of the library's own accessor: keys up to
+// SLATE_INLINE_KEY_MAX bytes live in the slot, longer ones behind a heap pointer stored there.
+static const char* test_slot_key(const slate_slot_s* slot) {
+    if(slot->key_length <= SLATE_INLINE_KEY_MAX) {
+        return slot->key;
+    }
+
+    const char* heap;
+
+    memcpy((void*)&heap, slot->key, sizeof(heap));
+
+    return heap;
+}
 
 static int64_t test_live = 0;
 static uint64_t test_fail_nth = 0;
@@ -130,8 +145,9 @@ int test_check(slate_s* map) {
                     ++occupied;
 
                     // Keys are stored NUL-terminated, and lookup must route back to this slot.
-                    if(slot->key[slot->key_length] != '\0'
-                        || slate_get_bytes(map, slot->key, slot->key_length, &value) != SLATE_OK
+                    if(test_slot_key(slot)[slot->key_length] != '\0'
+                        || slate_get_bytes(map, test_slot_key(slot), slot->key_length, &value)
+                            != SLATE_OK
                         || value != slot->value) {
                         ++violations;
                     }

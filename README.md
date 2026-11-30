@@ -168,6 +168,8 @@ slate_free(&map);
 ### Key and value semantics
 
 - **Keys are copied.** The map owns its copies, so you can reuse your buffer right after the call.
+  Keys of up to 11 bytes, which includes every integer key, are stored inside the slot and cost no
+  allocation. The key pointer a callback receives is valid only during that call.
 - **Values are borrowed.** The map stores the `void*` as-is and never frees it.
 - **Keys are byte sequences.** A string key is its bytes without the NUL; the bytes API accepts
   embedded NULs and empty keys. Integer keys use a 10-byte encoding that starts with a NUL, so the
@@ -198,6 +200,9 @@ Slate follows Go's map internals closely. Each choice below matches Go unless no
 - **Tables** hold up to 128 groups of 8 slots. Each group packs 8 control bytes into one `uint64_t`:
   a 7-bit fingerprint (h2) for occupied slots, `0x80` for empty, `0xFE` for deleted. Lookups scan
   all 8 bytes at once with SWAR bit tricks, no SIMD intrinsics required.
+- **Slots** are 24 bytes: the value pointer, the key length, and 12 key bytes. A key of up to 11
+  bytes sits in those bytes with its NUL; a longer one is a heap copy whose pointer they hold.
+  Growth, splits and compaction move slots whole, so they never copy or reallocate a key.
 - **Probing** follows the triangular sequence (+1, +2, +3, ... groups), which visits every group
   exactly once for power-of-two group counts. The 64-bit hash splits into h1 (57 bits: table, group
   and probe selection) and h2 (7 bits: the in-group fingerprint).

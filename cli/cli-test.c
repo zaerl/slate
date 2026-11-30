@@ -179,7 +179,7 @@ static void cli_dump(slate_s* map, const unsigned char* last_key, int fingerprin
                     // Highlight the slot holding the last inserted key.
                     int last = occupied && last_key
                         && group->slots[i].key_length == 10
-                        && memcmp(group->slots[i].key, last_key, 10) == 0;
+                        && memcmp(slate_slot_key(&group->slots[i]), last_key, 10) == 0;
 
                     char mark[3];
 
@@ -358,7 +358,7 @@ static uint64_t cli_verify(slate_s* map, uint64_t* mismatches) {
 
                 ++checked;
 
-                if(slate_get_bytes(map, slot->key, slot->key_length, &value) != SLATE_OK
+                if(slate_get_bytes(map, slate_slot_key(slot), slot->key_length, &value) != SLATE_OK
                     || value != slot->value) {
                     ++*mismatches;
                 }
@@ -408,7 +408,7 @@ static void cli_delete_random(slate_s* map) {
                     return;
                 }
 
-                memcpy(key, slot->key, slot->key_length);
+                memcpy(key, slate_slot_key(slot), slot->key_length);
                 slate_delete_bytes(map, key, slot->key_length);
 
                 return;
