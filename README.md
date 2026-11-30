@@ -15,8 +15,8 @@ any size.
 
 slate_s map;
 slate(&map);
-slate_set(&map, "answer", (void*)42);
-slate_set_u64(&map, 1234567890, (void*)"also works");
+slate_set(&map, "answer", SLATE_FROM_INT(42), NULL);
+slate_set_u64(&map, 1234567890, (void*)"also works", NULL);
 slate_free(&map);
 ```
 
@@ -63,22 +63,29 @@ int main(void) {
     // Initialize the map. Nothing is allocated until the first insert.
     slate(&map);
 
-    // Insert or replace by string key. Values are any void*.
-    slate_set(&map, "answer", (void*)42);
+    // Insert or replace by string key. Values are any void*; SLATE_FROM_INT stores an integer.
+    // The last argument receives the replaced value (NULL to ignore it).
+    slate_set(&map, "answer", SLATE_FROM_INT(42), NULL);
 
     // Look up by string key.
     if(slate_get(&map, "answer", &value) == SLATE_OK) {
-        printf("answer: %d\n", (int)(uintptr_t)value);
+        printf("answer: %d\n", (int)SLATE_TO_INT(value));
     }
 
+    // Update in place with a single lookup: slate_ref inserts the key with a NULL value if missing.
+    void** hits = NULL;
+
+    slate_ref(&map, "hits", &hits);
+    *hits = SLATE_FROM_INT(SLATE_TO_INT(*hits) + 1);
+
     // Integer keys live in their own keyspace.
-    slate_set_i64(&map, -7, (void*)"negative seven");
-    slate_set_u64(&map, 7, (void*)"seven");
+    slate_set_i64(&map, -7, (void*)"negative seven", NULL);
+    slate_set_u64(&map, 7, (void*)"seven", NULL);
 
     // Any byte sequence works as a key, embedded NULs included.
     const unsigned char id[] = { 0x01, 0x00, 0xFF };
 
-    slate_set_bytes(&map, id, sizeof(id), (void*)"binary");
+    slate_set_bytes(&map, id, sizeof(id), (void*)"binary", NULL);
 
     if(slate_get_bytes(&map, id, sizeof(id), &value) == SLATE_OK) {
         printf("id: %s\n", (const char*)value);
@@ -86,8 +93,8 @@ int main(void) {
 
     printf("%llu entries\n", (unsigned long long)slate_length(&map));
 
-    // Remove by key.
-    slate_delete(&map, "answer");
+    // Remove by key. The last argument receives the removed value (NULL to ignore it).
+    slate_delete(&map, "answer", NULL);
 
     // Free everything. The map is left empty and can be reused right away.
     slate_free(&map);
@@ -104,30 +111,33 @@ at compile time (C11 `_Generic` in C, a template in C++). Unsupported key types 
 ```c
 #include "slate-generic.h"
 
-SLATE_SET(&map, "name", value); // slate_set
-SLATE_SET(&map, 42, value);     // slate_set_i64
-SLATE_SET(&map, 42u, value);    // slate_set_u64
+SLATE_SET(&map, "name", value, NULL); // slate_set
+SLATE_SET(&map, 42, value, NULL);     // slate_set_i64
+SLATE_SET(&map, 42u, value, NULL);    // slate_set_u64
 SLATE_GET(&map, 42, &value);
-SLATE_DELETE(&map, "name");
+SLATE_REF(&map, 42, &ref);
+SLATE_DELETE(&map, "name", NULL);
 ```
 
 ## API
 
 Functions return a `slate_error_e` as an `int`: `SLATE_OK` (0) on success, `SLATE_ERROR_NOT_FOUND`
-(1) when a key simply isn't there, and a negative code on failure (`SLATE_ERROR_INVALID`,
-`SLATE_ERROR_ALLOC`, `SLATE_ERROR_FULL`). A failed operation leaves the map unchanged.
+(1) when a key simply isn't there, `SLATE_INSERTED` (2) when `slate_ref` added a new key, and a
+negative code on failure (`SLATE_ERROR_INVALID`, `SLATE_ERROR_ALLOC`, `SLATE_ERROR_FULL`). A failed
+operation leaves the map unchanged.
 
 | Function | Purpose | Go equivalent |
 | --- | --- | --- |
 | `slate(&map)` | Initialize a map (no allocation until the first insert) | `var m map[K]V` |
 | `slate_reserve(&map, n)` | Pre-size an empty map for `n` entries | `make(map[K]V, n)` |
-| `slate_set(&map, "key", value)` | Insert or replace by string key | `m[k] = v` |
+| `slate_set(&map, "key", value, &previous)` | Insert or replace by string key; `previous` gets the replaced value or `NULL` (pass `NULL` to ignore) | `m[k] = v` |
 | `slate_get(&map, "key", &value)` | Look up by string key (`&value` may be `NULL` to test presence) | `v, ok := m[k]` |
-| `slate_delete(&map, "key")` | Remove by string key | `delete(m, k)` |
-| `slate_set_bytes / get_bytes / delete_bytes` | The same, keyed by a byte buffer + length | |
-| `slate_set_i64 / get_i64 / delete_i64` | The same, keyed by a signed 64-bit integer | |
-| `slate_set_u64 / get_u64 / delete_u64` | The same, keyed by an unsigned 64-bit integer | |
-| `slate_each(&map, callback, data)` | Visit every entry; the callback can stop early | `for k, v := range m` |
+| `slate_delete(&map, "key", &value)` | Remove by string key; `value` gets the removed value (may be `NULL`) | `delete(m, k)` |
+| `slate_ref(&map, "key", &ref)` | Find or insert (with a `NULL` value) and point `ref` at the stored value | `m[k] op= v` |
+| `slate_set_bytes / get_bytes / delete_bytes / ref_bytes` | The same, keyed by a byte buffer + length | |
+| `slate_set_i64 / get_i64 / delete_i64 / ref_i64` | The same, keyed by a signed 64-bit integer | |
+| `slate_set_u64 / get_u64 / delete_u64 / ref_u64` | The same, keyed by an unsigned 64-bit integer | |
+| `slate_each(&map, callback, data)` | Visit every entry; the callback can rewrite values and stop early | `for k, v := range m` |
 | `slate_delete_if(&map, predicate, data)` | Delete every entry the predicate selects | `maps.DeleteFunc` |
 | `slate_equal(&a, &b)` | 1 when both maps hold the same entries | `maps.Equal` |
 | `slate_length(&map)` | Number of entries | `len(m)` |
@@ -138,6 +148,12 @@ Functions return a `slate_error_e` as an `int`: `SLATE_OK` (0) on success, `SLAT
 
 `slate_clone` initializes its destination: pass a fresh or freed map, not one holding entries.
 
+`SLATE_FROM_INT(n)` / `SLATE_FROM_UINT(n)` store an integer in a value and `SLATE_TO_INT(v)` /
+`SLATE_TO_UINT(v)` read it back, for any integer that fits in `intptr_t` / `uintptr_t`.
+
+The pointer `slate_ref` returns points inside the map: it stays valid until the next call that
+modifies the map (an insert can grow or split the table and move every slot).
+
 ### Recipes
 
 **Merge one map into another** (Go's `maps.Copy`). A `slate_each` callback may not modify the map
@@ -145,18 +161,39 @@ it iterates, but writing into a *different* map is fine. Existing keys in the de
 replaced, and an insert failure stops the iteration and becomes `slate_each`'s return value:
 
 ```c
-static int merge_entry(const char* key, uint32_t key_length, void* value, void* data) {
-    return slate_set_bytes((slate_s*)data, key, key_length, value);
+static int merge_entry(const char* key, uint32_t key_length, void** value, void* data) {
+    return slate_set_bytes((slate_s*)data, key, key_length, *value, NULL);
 }
 
 int result = slate_each(&source, merge_entry, &destination);
 ```
 
+**Count occurrences** (Go's `m[k]++`) with one lookup per key:
+
+```c
+void** count = NULL;
+
+if(slate_ref(&map, word, &count) >= 0) {
+    *count = SLATE_FROM_INT(SLATE_TO_INT(*count) + 1);
+}
+```
+
+**Replace or remove an owned value** without leaking the old one: `set` and `delete` hand it back.
+
+```c
+void* old = NULL;
+
+slate_set(&map, "config", new_config, &old);
+free(old); // NULL when the key was new
+
+slate_delete(&map, "config", &old);
+```
+
 **Free owned values before freeing the map.** Slate never frees your values, so release them first:
 
 ```c
-static int free_value(const char* key, uint32_t key_length, void* value, void* data) {
-    free(value);
+static int free_value(const char* key, uint32_t key_length, void** value, void* data) {
+    free(*value);
 
     return 0;
 }
@@ -170,14 +207,17 @@ slate_free(&map);
 - **Keys are copied.** The map owns its copies, so you can reuse your buffer right after the call.
   Keys of up to 11 bytes, which includes every integer key, are stored inside the slot and cost no
   allocation. The key pointer a callback receives is valid only during that call.
-- **Values are borrowed.** The map stores the `void*` as-is and never frees it.
+- **Values are borrowed.** The map stores the `void*` as-is and never frees it. No call drops a
+  value silently: `set` returns the one it replaced, `delete` the one it removed, and a
+  `slate_delete_if` predicate sees each value before its entry goes.
 - **Keys are byte sequences.** A string key is its bytes without the NUL; the bytes API accepts
   embedded NULs and empty keys. Integer keys use a 10-byte encoding that starts with a NUL, so the
   string, signed and unsigned keyspaces never collide (only raw `slate_set_bytes` keys can reproduce
   those encodings).
 - **Iteration order is unspecified** and changes between runs by design, since each map's seed
-  randomizes placement. Don't modify a map from its own `slate_each` callback; use
-  `slate_delete_if` to delete while iterating.
+  randomizes placement. Callbacks receive a `void**` and may rewrite an entry's value through it,
+  but must not insert or delete keys in the map they iterate; use `slate_delete_if` to delete while
+  iterating.
 
 ## Configuration
 

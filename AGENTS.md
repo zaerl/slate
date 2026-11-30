@@ -60,7 +60,7 @@ match. On macOS `gcc` is Apple clang; Docker covers real gcc.
   `test_random` is a seeded generator. Use a fixed seed so failures reproduce.
 - Callbacks mark unused parameters with `(void)name;` so `make tidy` passes.
 - Code must also be valid C++: cast `void*` results explicitly, and pass integers as values via
-  `(void*)(uintptr_t)n`.
+  `SLATE_FROM_UINT(n)` / `SLATE_FROM_INT(n)` (read them back with `SLATE_TO_UINT` / `SLATE_TO_INT`).
 
 ## Code style
 

@@ -16,7 +16,7 @@
 #define MODEL_OPERATIONS 200000
 
 // Values carry their key id in the high bits, so a callback can map an entry back to the model.
-#define MODEL_ID(value) ((int)((uintptr_t)(value) >> 16))
+#define MODEL_ID(value) ((int)(SLATE_TO_UINT(value) >> 16))
 
 typedef struct model_s {
     uintptr_t values[MODEL_KEYS];
@@ -34,13 +34,13 @@ static int model_set(slate_s* map, int id, uintptr_t value) {
 
     switch(id % 3) {
     case 0:
-        return slate_set_u64(map, (uint64_t)id, (void*)value);
+        return slate_set_u64(map, (uint64_t)id, SLATE_FROM_UINT(value), NULL);
     case 1:
-        return slate_set_i64(map, -(int64_t)id, (void*)value);
+        return slate_set_i64(map, -(int64_t)id, SLATE_FROM_UINT(value), NULL);
     default:
         snprintf(text, sizeof(text), "k%d", id);
 
-        return slate_set(map, text, (void*)value);
+        return slate_set(map, text, SLATE_FROM_UINT(value), NULL);
     }
 }
 
@@ -64,25 +64,25 @@ static int model_delete(slate_s* map, int id) {
 
     switch(id % 3) {
     case 0:
-        return slate_delete_u64(map, (uint64_t)id);
+        return slate_delete_u64(map, (uint64_t)id, NULL);
     case 1:
-        return slate_delete_i64(map, -(int64_t)id);
+        return slate_delete_i64(map, -(int64_t)id, NULL);
     default:
         snprintf(text, sizeof(text), "k%d", id);
 
-        return slate_delete(map, text);
+        return slate_delete(map, text, NULL);
     }
 }
 
 // Marks each visited entry and flags entries the model does not hold, or holds with another value.
-static int model_visit(const char* key, uint32_t key_length, void* value, void* data) {
-    int id = MODEL_ID(value);
+static int model_visit(const char* key, uint32_t key_length, void** value, void* data) {
+    int id = MODEL_ID(*value);
 
     (void)key;
     (void)key_length;
     (void)data;
 
-    if(id < 0 || id >= MODEL_KEYS || !model.present[id] || model.values[id] != (uintptr_t)value
+    if(id < 0 || id >= MODEL_KEYS || !model.present[id] || model.values[id] != SLATE_TO_UINT(*value)
         || model.seen[id]++) {
         ++model.mismatches;
     }
@@ -91,16 +91,16 @@ static int model_visit(const char* key, uint32_t key_length, void* value, void* 
 }
 
 // Deletes entries whose value is a multiple of 7, mirroring the deletion in the model.
-static int model_select(const char* key, uint32_t key_length, void* value, void* data) {
+static int model_select(const char* key, uint32_t key_length, void** value, void* data) {
     (void)key;
     (void)key_length;
     (void)data;
 
-    if((uintptr_t)value % 7 != 0) {
+    if(SLATE_TO_UINT(*value) % 7 != 0) {
         return 0;
     }
 
-    int id = MODEL_ID(value);
+    int id = MODEL_ID(*value);
 
     model.present[id] = 0;
     --model.length;
@@ -123,7 +123,7 @@ static int model_compare(slate_s* map) {
 
         if(model.present[id]) {
             mismatches += !model.seen[id] || result != SLATE_OK
-                || (uintptr_t)value != model.values[id];
+                || SLATE_TO_UINT(value) != model.values[id];
         } else {
             mismatches += result != SLATE_ERROR_NOT_FOUND;
         }
@@ -169,7 +169,7 @@ ATT_TEST(model) {
             int result = model_get(&map, id, &value);
 
             if(model.present[id]) {
-                failures += result != SLATE_OK || (uintptr_t)value != model.values[id];
+                failures += result != SLATE_OK || SLATE_TO_UINT(value) != model.values[id];
             } else {
                 failures += result != SLATE_ERROR_NOT_FOUND;
             }

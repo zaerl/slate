@@ -13,9 +13,9 @@
 #define DELETE_IF_KEYS 3000
 
 // Deletes entries with an even value, verifying key/value pairing.
-static int delete_even(const char* key, uint32_t key_length, void* value, void* data) {
+static int delete_even(const char* key, uint32_t key_length, void** value, void* data) {
     int* bad = (int*)data;
-    uintptr_t index = (uintptr_t)value;
+    uintptr_t index = SLATE_TO_UINT(*value);
     char expected[24];
 
     snprintf(expected, sizeof(expected), "key-%d", (int)(index - 1));
@@ -27,7 +27,7 @@ static int delete_even(const char* key, uint32_t key_length, void* value, void* 
     return (index - 1) % 2 == 0;
 }
 
-static int keep_all(const char* key, uint32_t key_length, void* value, void* data) {
+static int keep_all(const char* key, uint32_t key_length, void** value, void* data) {
     (void)key;
     (void)key_length;
     (void)value;
@@ -36,7 +36,7 @@ static int keep_all(const char* key, uint32_t key_length, void* value, void* dat
     return 0;
 }
 
-static int delete_all(const char* key, uint32_t key_length, void* value, void* data) {
+static int delete_all(const char* key, uint32_t key_length, void** value, void* data) {
     (void)key;
     (void)key_length;
     (void)value;
@@ -66,7 +66,7 @@ ATT_TEST(delete_if) {
     for(int i = 0; i < DELETE_IF_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -94,13 +94,13 @@ ATT_TEST(delete_if) {
             if(rc != SLATE_ERROR_NOT_FOUND) {
                 ++failed;
             }
-        } else if(rc != SLATE_OK || value != (void*)(uintptr_t)(i + 1)) {
+        } else if(rc != SLATE_OK || value != SLATE_FROM_UINT(i + 1)) {
             ++failed;
         }
     }
 
     ATT_ASSERT(failed, 0, "victims are gone and survivors keep their values");
-    ATT_ASSERT(slate_set(&map, "key-0", (void*)9), SLATE_OK, "a deleted key can return");
+    ATT_ASSERT(slate_set(&map, "key-0", (void*)9, NULL), SLATE_OK, "a deleted key can return");
     ATT_ASSERT(slate_length(&map), DELETE_IF_KEYS / 2 + 1, "the length stays consistent");
 
     // Delete-all empties the map and rotates the seed.
@@ -109,7 +109,7 @@ ATT_TEST(delete_if) {
     ATT_ASSERT(slate_delete_if(&map, delete_all, NULL), SLATE_OK, "delete-all succeeds");
     ATT_ASSERT(slate_length(&map), 0, "delete-all empties the map");
     ATT_ASSERT_NE(map.seed, seed_before, "emptying the map rotates the seed");
-    ATT_ASSERT(slate_set(&map, "again", (void*)1), SLATE_OK, "the emptied map still works");
+    ATT_ASSERT(slate_set(&map, "again", (void*)1, NULL), SLATE_OK, "the emptied map still works");
 
     ATT_ASSERT_NE(slate_free(&map), SLATE_ERROR_INVALID, "slate free should not fail");
 }

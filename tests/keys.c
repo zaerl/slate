@@ -25,7 +25,7 @@ static void keys_fill(unsigned char* buffer, uint32_t length, uint64_t seed) {
 }
 
 // Counts how many keys `slate_each` reports per length.
-static int keys_count_lengths(const char* key, uint32_t key_length, void* value, void* data) {
+static int keys_count_lengths(const char* key, uint32_t key_length, void** value, void* data) {
     (void)key;
     (void)value;
 
@@ -49,9 +49,9 @@ ATT_TEST(keys) {
         for(uint64_t variant = 0; variant < 2; ++variant) {
             keys_fill(buffer, length, (uint64_t)length * 2 + variant);
 
-            void* stored = (void*)(uintptr_t)((uint64_t)length * 2 + variant + 1);
+            void* stored = SLATE_FROM_UINT((uint64_t)length * 2 + variant + 1);
 
-            if(slate_set_bytes(&map, buffer, length, stored) != SLATE_OK) {
+            if(slate_set_bytes(&map, buffer, length, stored, NULL) != SLATE_OK) {
                 ++failed;
             }
         }
@@ -68,7 +68,7 @@ ATT_TEST(keys) {
             keys_fill(buffer, length, (uint64_t)length * 2 + variant);
 
             if(slate_get_bytes(&map, buffer, length, &value) != SLATE_OK
-                || value != (void*)(uintptr_t)((uint64_t)length * 2 + variant + 1)) {
+                || value != SLATE_FROM_UINT((uint64_t)length * 2 + variant + 1)) {
                 ++failed;
             }
         }
@@ -123,8 +123,8 @@ ATT_TEST(keys) {
 
     for(uint32_t length = 1; length <= KEYS_MAX_LENGTH; length += 2) {
         keys_fill(buffer, length, (uint64_t)length * 2);
-        failed += slate_delete_bytes(&map, buffer, length) != SLATE_OK;
-        failed += slate_delete_bytes(&map, buffer, length) != SLATE_ERROR_NOT_FOUND;
+        failed += slate_delete_bytes(&map, buffer, length, NULL) != SLATE_OK;
+        failed += slate_delete_bytes(&map, buffer, length, NULL) != SLATE_ERROR_NOT_FOUND;
     }
 
     ATT_ASSERT(failed, 0, "keys of odd lengths are deleted once");
@@ -141,8 +141,9 @@ ATT_TEST(keys) {
         slate(&map);
         keys_fill(big, (uint32_t)big_length, 42);
 
-        ATT_ASSERT(slate_set_bytes(&map, big, 64, (void*)1), SLATE_OK, "a 64-byte key is stored");
-        ATT_ASSERT(slate_set_bytes(&map, big, (uint32_t)big_length, (void*)2), SLATE_OK,
+        ATT_ASSERT(slate_set_bytes(&map, big, 64, (void*)1, NULL), SLATE_OK,
+            "a 64-byte key is stored");
+        ATT_ASSERT(slate_set_bytes(&map, big, (uint32_t)big_length, (void*)2, NULL), SLATE_OK,
             "a 70007-byte key is stored");
         ATT_ASSERT(slate_get_bytes(&map, big, 64, &value), SLATE_OK, "the 64-byte key is found");
         ATT_ASSERT(value == (void*)1, 1, "the 64-byte key is not its longer extension");
@@ -155,7 +156,7 @@ ATT_TEST(keys) {
             "a large key differing in one middle byte is a different key");
         big[big_length / 2] ^= 0x10;
 
-        ATT_ASSERT(slate_delete_bytes(&map, big, (uint32_t)big_length), SLATE_OK,
+        ATT_ASSERT(slate_delete_bytes(&map, big, (uint32_t)big_length, NULL), SLATE_OK,
             "the large key is deleted");
         ATT_ASSERT(slate_length(&map), 1, "only the 64-byte key remains");
         slate_free(&map);
@@ -164,23 +165,23 @@ ATT_TEST(keys) {
 
     // String keys are their bytes without the NUL, and the empty string is the empty key.
     slate(&map);
-    ATT_ASSERT(slate_set(&map, "abc", (void*)1), SLATE_OK, "a string key is stored");
+    ATT_ASSERT(slate_set(&map, "abc", (void*)1, NULL), SLATE_OK, "a string key is stored");
     ATT_ASSERT(slate_get_bytes(&map, "abc", 3, &value), SLATE_OK,
         "a string key is found as its bytes");
     ATT_ASSERT(slate_get_bytes(&map, "abc", 4, NULL), SLATE_ERROR_NOT_FOUND,
         "the bytes with the NUL are a different key");
-    ATT_ASSERT(slate_set(&map, "", (void*)2), SLATE_OK, "the empty string is a key");
+    ATT_ASSERT(slate_set(&map, "", (void*)2, NULL), SLATE_OK, "the empty string is a key");
     ATT_ASSERT(slate_get_bytes(&map, "x", 0, &value), SLATE_OK,
         "the empty string is the zero-length key");
     ATT_ASSERT(value == (void*)2, 1, "the empty key holds its value");
-    ATT_ASSERT(slate_delete(&map, ""), SLATE_OK, "the empty string key is deleted");
+    ATT_ASSERT(slate_delete(&map, "", NULL), SLATE_OK, "the empty string key is deleted");
 
     // Values are opaque: NULL and all-ones pointers round-trip, and a stored NULL is not "missing".
-    ATT_ASSERT(slate_set(&map, "null", NULL), SLATE_OK, "a NULL value is stored");
+    ATT_ASSERT(slate_set(&map, "null", NULL, NULL), SLATE_OK, "a NULL value is stored");
     value = (void*)1;
     ATT_ASSERT(slate_get(&map, "null", &value), SLATE_OK, "a key with a NULL value is found");
     ATT_ASSERT(value == NULL, 1, "the NULL value is returned");
-    ATT_ASSERT(slate_set(&map, "ones", (void*)UINTPTR_MAX), SLATE_OK,
+    ATT_ASSERT(slate_set(&map, "ones", (void*)UINTPTR_MAX, NULL), SLATE_OK,
         "an all-ones value is stored");
     ATT_ASSERT(slate_get(&map, "ones", &value), SLATE_OK, "the all-ones key is found");
     ATT_ASSERT(value == (void*)UINTPTR_MAX, 1, "the all-ones value is returned intact");
@@ -194,7 +195,8 @@ ATT_TEST(keys) {
     // Keys are copied: the caller's bytes buffer can change right after the call.
     unsigned char reused[3] = { 1, 2, 3 };
 
-    ATT_ASSERT(slate_set_bytes(&map, reused, 3, (void*)4), SLATE_OK, "a buffer key is stored");
+    ATT_ASSERT(slate_set_bytes(&map, reused, 3, (void*)4, NULL), SLATE_OK,
+        "a buffer key is stored");
     reused[0] = 9;
     ATT_ASSERT(slate_get_bytes(&map, reused, 3, NULL), SLATE_ERROR_NOT_FOUND,
         "the changed buffer is a different key");

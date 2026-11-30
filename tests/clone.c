@@ -17,12 +17,12 @@ typedef struct clone_check_s {
 } clone_check_s;
 
 // Verifies that every visited entry exists in the other map with the same value.
-static int clone_check(const char* key, uint32_t key_length, void* value, void* data) {
+static int clone_check(const char* key, uint32_t key_length, void** value, void* data) {
     clone_check_s* check = (clone_check_s*)data;
     void* other_value = NULL;
 
     if(slate_get_bytes(check->other, key, key_length, &other_value) != SLATE_OK
-        || other_value != value) {
+        || other_value != *value) {
         ++check->mismatches;
     }
 
@@ -43,7 +43,7 @@ ATT_TEST(clone) {
     // Cloning a lazy empty map yields a working empty map.
     ATT_ASSERT(slate_clone(&copy, &source), SLATE_OK, "an empty map clones");
     ATT_ASSERT(slate_length(&copy), 0, "the empty clone is empty");
-    ATT_ASSERT(slate_set(&copy, "solo", (void*)1), SLATE_OK, "the empty clone works");
+    ATT_ASSERT(slate_set(&copy, "solo", (void*)1, NULL), SLATE_OK, "the empty clone works");
     ATT_ASSERT(slate_length(&source), 0, "the source stays empty");
     slate_free(&copy);
 
@@ -54,7 +54,7 @@ ATT_TEST(clone) {
     for(int i = 0; i < CLONE_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&source, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&source, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -62,7 +62,7 @@ ATT_TEST(clone) {
     for(int i = 0; i < CLONE_KEYS; i += 5) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_delete(&source, key) != SLATE_OK) {
+        if(slate_delete(&source, key, NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -90,13 +90,14 @@ ATT_TEST(clone) {
         "deleted entries stay deleted in the clone");
 
     // Full independence: changes on one side never show on the other.
-    ATT_ASSERT(slate_set(&copy, "only-copy", (void*)7), SLATE_OK, "the clone accepts inserts");
+    ATT_ASSERT(slate_set(&copy, "only-copy", (void*)7, NULL), SLATE_OK,
+        "the clone accepts inserts");
     ATT_ASSERT(slate_get(&source, "only-copy", &value), SLATE_ERROR_NOT_FOUND,
         "the source does not see clone inserts");
-    ATT_ASSERT(slate_delete(&source, "key-1"), SLATE_OK, "the source accepts deletes");
+    ATT_ASSERT(slate_delete(&source, "key-1", NULL), SLATE_OK, "the source accepts deletes");
     ATT_ASSERT(slate_get(&copy, "key-1", &value), SLATE_OK,
         "the clone keeps entries the source deleted");
-    ATT_ASSERT(slate_set(&copy, "key-2", (void*)99), SLATE_OK, "the clone replaces a value");
+    ATT_ASSERT(slate_set(&copy, "key-2", (void*)99, NULL), SLATE_OK, "the clone replaces a value");
     ATT_ASSERT(slate_get(&source, "key-2", &value), SLATE_OK, "the source keeps its entry");
     ATT_ASSERT(value == (void*)3, 1, "the source value is untouched");
 

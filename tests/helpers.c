@@ -200,7 +200,7 @@ int test_fill_until_alias(slate_s* map, uint64_t* next_key) {
     // thousand keys in practice. The bound only stops a broken map from looping forever.
     while(!test_has_alias(map)) {
         if(inserted == 100000
-            || slate_set_u64(map, *next_key, (void*)(uintptr_t)(*next_key + 1)) != SLATE_OK) {
+            || slate_set_u64(map, *next_key, SLATE_FROM_UINT(*next_key + 1), NULL) != SLATE_OK) {
             return -1;
         }
 

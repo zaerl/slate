@@ -22,11 +22,11 @@ ATT_TEST(get) {
     ATT_ASSERT(slate_get(&map, "missing", &value), SLATE_ERROR_NOT_FOUND,
         "an empty slate has no keys");
 
-    slate_set(&map, "key", (void*)42);
+    slate_set(&map, "key", (void*)42, NULL);
     ATT_ASSERT(slate_get(&map, "key", &value), SLATE_OK, "an inserted key is found");
     ATT_ASSERT(value == (void*)42, 1, "the stored value is returned");
 
-    slate_set(&map, "key", (void*)43);
+    slate_set(&map, "key", (void*)43, NULL);
     ATT_ASSERT(slate_get(&map, "key", &value), SLATE_OK, "a replaced key is found");
     ATT_ASSERT(value == (void*)43, 1, "the replaced value is returned");
 
@@ -42,7 +42,7 @@ ATT_TEST(get) {
     for(int i = 0; i < GET_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != 0) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != 0) {
             ++failed;
         }
     }
@@ -54,7 +54,7 @@ ATT_TEST(get) {
     for(int i = 0; i < GET_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_get(&map, key, &value) != 0 || value != (void*)(uintptr_t)(i + 1)) {
+        if(slate_get(&map, key, &value) != 0 || value != SLATE_FROM_UINT(i + 1)) {
             ++failed;
         }
     }
