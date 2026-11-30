@@ -67,8 +67,11 @@ ATT_TEST(probe) {
     // A slot in the group that has room goes straight back to empty.
     for(int i = 0; i < 8; ++i) {
         if((uint8_t)(other->ctrl >> (i * 8)) != 0x80) {
-            ATT_ASSERT(slate_delete_bytes(&map, other->slots[i].key, other->slots[i].key_length),
-                SLATE_OK, "a key in a group with room is deleted");
+            // Every value is its key plus one, so the slot names its key without reading it.
+            uint64_t key = (uint64_t)(uintptr_t)other->slots[i].value - 1;
+
+            ATT_ASSERT(slate_delete_u64(&map, key), SLATE_OK,
+                "a key in a group with room is deleted");
 
             break;
         }
@@ -80,7 +83,7 @@ ATT_TEST(probe) {
     // A slot in the full group becomes a tombstone and stays out of the budget.
     slate_slot_s* victim = &table->groups[full].slots[3];
 
-    ATT_ASSERT(slate_delete_bytes(&map, victim->key, victim->key_length), SLATE_OK,
+    ATT_ASSERT(slate_delete_u64(&map, (uint64_t)(uintptr_t)victim->value - 1), SLATE_OK,
         "a key in a full group is deleted");
     ATT_ASSERT(probe_count(table, 0xFE), 1, "deleting from a full group leaves a tombstone");
     ATT_ASSERT(table->grow_left, budget + 1, "a tombstone does not return to the budget");

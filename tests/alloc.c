@@ -129,18 +129,22 @@ ATT_TEST(alloc) {
     int steps = 0;
     slate_s source;
 
-    // The first insert allocates the directory, its table and the key copy.
+    // The first insert allocates the directory, its table and the key copy. The keys here are
+    // longer than SLATE_INLINE_KEY_MAX so they take the heap path.
     slate(&source);
-    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"first", &steps), 0,
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"the first key", &steps), 0,
         "a failed first insert leaves the lazy map empty and usable");
     ATT_ASSERT(steps, 4, "the first insert makes four allocations");
 
-    // A plain insert only copies the key.
-    slate_set(&source, "first", (void*)1);
-    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"second", &steps), 0,
+    // A plain insert only copies the key, and an inline key not even that.
+    slate_set(&source, "the first key", (void*)1);
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"the second key", &steps), 0,
         "a failed key copy leaves the map unchanged");
     ATT_ASSERT(steps, 1, "a plain insert makes one allocation");
-    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"first", &steps), 0,
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"short", &steps), 0,
+        "an inline insert succeeds");
+    ATT_ASSERT(steps, 0, "an inline insert makes no allocation");
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"the first key", &steps), 0,
         "replacing a value never allocates");
     ATT_ASSERT(steps, 0, "a replacement makes no allocation");
     slate_free(&source);
@@ -157,7 +161,10 @@ ATT_TEST(alloc) {
     ATT_ASSERT(source.dir[0]->capacity, 8, "the table still has one group");
     ATT_ASSERT(alloc_sweep(&source, op_set_u64, &key, &steps), 0,
         "a failed growth leaves the map unchanged");
-    ATT_ASSERT(steps, 2, "a growing insert allocates the groups and the key");
+    ATT_ASSERT(steps, 1, "a growing integer insert allocates only the groups");
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"a heap key that grows", &steps), 0,
+        "a failed key copy after a growth leaves the map unchanged");
+    ATT_ASSERT(steps, 2, "a growing heap insert allocates the groups and the key");
     slate_free(&source);
 
     // A full 1024-slot table at the global depth doubles the directory and splits on the next key.
@@ -171,7 +178,10 @@ ATT_TEST(alloc) {
     ATT_ASSERT(source.global_depth, 0, "the map has not split yet");
     ATT_ASSERT(alloc_sweep(&source, op_set_u64, &key, &steps), 0,
         "a failed split leaves the map unchanged");
-    ATT_ASSERT(steps, 6, "a splitting insert allocates the directory, two tables and the key");
+    ATT_ASSERT(steps, 5, "a splitting integer insert allocates the directory and two tables");
+    ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"a heap key that splits", &steps), 0,
+        "a failed key copy after a split leaves the map unchanged");
+    ATT_ASSERT(steps, 6, "a splitting heap insert allocates the directory, two tables and the key");
 
     // Splitting an aliased table reuses the directory. Find a key that triggers such a split by
     // trying candidates on a clone.
@@ -209,7 +219,7 @@ ATT_TEST(alloc) {
     ATT_ASSERT(found, 1, "a key that splits an aliased table is found");
     ATT_ASSERT(alloc_sweep(&source, op_set_u64, &next, &steps), 0,
         "a failed aliased split leaves the map unchanged");
-    ATT_ASSERT(steps, 5, "an aliased split allocates two tables and the key");
+    ATT_ASSERT(steps, 4, "an aliased split allocates two tables");
 
     // Compaction and cloning of a multi-table, aliased map with deletions. Thinning it to a tenth
     // keeps the tables (they never merge) while keeping the clone sweep short.
@@ -217,6 +227,14 @@ ATT_TEST(alloc) {
         if(i % 10 != 0) {
             slate_delete_u64(&source, i);
         }
+    }
+
+    // A few heap keys give compaction and cloning key copies to fail on.
+    char heap_key[32];
+
+    for(int i = 0; i < 20; ++i) {
+        snprintf(heap_key, sizeof(heap_key), "a heap key to clone %d", i);
+        slate_set(&source, heap_key, (void*)1);
     }
 
     ATT_ASSERT(test_has_alias(&source), 1, "the source is still aliased");
@@ -229,7 +247,8 @@ ATT_TEST(alloc) {
     ATT_ASSERT(alloc_sweep(&source, op_clone, &clone_bad, &steps), 0,
         "a failed clone leaves the source unchanged");
     ATT_ASSERT(clone_bad, 0, "a failed clone leaves the destination empty and usable");
-    ATT_ASSERT_GT(steps, (int)slate_length(&source), "cloning copies every key");
+    ATT_ASSERT(steps, 1 + 2 * alloc_tables(&source) + 20,
+        "cloning allocates the directory, each table and every heap key");
     slate_free(&source);
 
     // Reserving allocates the directory and every table up front, from a lazy or a drained map.
@@ -247,7 +266,9 @@ ATT_TEST(alloc) {
     slate_free(&source);
 
     // Reusing a tombstone copies the key too. Build a two-group table with one full group, delete a
-    // key from it, then find a key whose probe reuses that slot.
+    // key from it, then find a heap key whose probe reuses that slot.
+    char candidate_key[32];
+
     found = 0;
 
     for(int round = 0; round < 1000 && !found; ++round) {
@@ -257,8 +278,9 @@ ATT_TEST(alloc) {
         slate_table_s* table = source.dir[0];
         int full = -1;
 
+        // Every value is its key plus one, so a slot names its key without reading it.
         for(key = 0; full < 0 && table->grow_left > 1; ++key) {
-            slate_set_u64(&source, key, (void*)1);
+            slate_set_u64(&source, key, (void*)(uintptr_t)(key + 1));
 
             for(int g = 0; g < 2; ++g) {
                 uint64_t ctrl = table->groups[g].ctrl;
@@ -272,19 +294,16 @@ ATT_TEST(alloc) {
         if(full >= 0) {
             slate_slot_s* victim = &table->groups[full].slots[0];
 
-            slate_delete_bytes(&source, victim->key, victim->key_length);
+            slate_delete_u64(&source, (uint64_t)(uintptr_t)victim->value - 1);
 
-            for(uint64_t candidate = 1000; candidate < 1100 && !found; ++candidate) {
+            for(int candidate = 0; candidate < 100 && !found; ++candidate) {
                 slate_s probe;
 
+                snprintf(candidate_key, sizeof(candidate_key), "a tombstone reuser %d", candidate);
                 slate_clone(&probe, &source);
-                slate_set_u64(&probe, candidate, (void*)1);
+                slate_set(&probe, candidate_key, (void*)1);
                 found = alloc_tombstones(&probe) == 0 && probe.dir[0]->capacity == 16;
                 slate_free(&probe);
-
-                if(found) {
-                    key = candidate;
-                }
             }
         }
 
@@ -295,7 +314,7 @@ ATT_TEST(alloc) {
 
     ATT_ASSERT(found, 1, "a key that reuses a tombstone is found");
     ATT_ASSERT(alloc_tombstones(&source), 1, "the source holds one tombstone");
-    ATT_ASSERT(alloc_sweep(&source, op_set_u64, &key, &steps), 0,
+    ATT_ASSERT(alloc_sweep(&source, op_set, candidate_key, &steps), 0,
         "a failed tombstone reuse leaves the map unchanged");
     ATT_ASSERT(steps, 1, "reusing a tombstone allocates only the key");
     slate_free(&source);
