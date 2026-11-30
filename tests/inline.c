@@ -14,7 +14,7 @@
 #define INLINE_KEYS 3000
 
 // Counts the visited keys whose bytes are not followed by a NUL.
-static int inline_check_nul(const char* key, uint32_t key_length, void* value, void* data) {
+static int inline_check_nul(const char* key, uint32_t key_length, void** value, void* data) {
     (void)value;
 
     if(key[key_length] != '\0') {
@@ -31,30 +31,33 @@ ATT_TEST(inline_allocations) {
     slate(&map);
 
     // The first insert allocates the directory and table; measure only what keys cost after that.
-    ATT_ASSERT(slate_set(&map, "first", (void*)1), SLATE_OK, "a first key is inserted");
+    ATT_ASSERT(slate_set(&map, "first", (void*)1, NULL), SLATE_OK, "a first key is inserted");
 
     int64_t live = test_alloc_live();
 
-    ATT_ASSERT(slate_set(&map, "elevenbytes", (void*)2), SLATE_OK, "an 11-byte key is inserted");
+    ATT_ASSERT(slate_set(&map, "elevenbytes", (void*)2, NULL), SLATE_OK,
+        "an 11-byte key is inserted");
     ATT_ASSERT(test_alloc_live(), live, "an 11-byte key is stored without an allocation");
-    ATT_ASSERT(slate_set_u64(&map, 42, (void*)3), SLATE_OK, "an integer key is inserted");
+    ATT_ASSERT(slate_set_u64(&map, 42, (void*)3, NULL), SLATE_OK, "an integer key is inserted");
     ATT_ASSERT(test_alloc_live(), live, "an integer key is stored without an allocation");
-    ATT_ASSERT(slate_set(&map, "twelve bytes", (void*)4), SLATE_OK, "a 12-byte key is inserted");
+    ATT_ASSERT(slate_set(&map, "twelve bytes", (void*)4, NULL), SLATE_OK,
+        "a 12-byte key is inserted");
     ATT_ASSERT(test_alloc_live(), live + 1, "a 12-byte key gets its own allocation");
 
     // An inline insert never reaches the allocator, so an armed failure cannot hit it.
     test_alloc_fail_at(1);
-    ATT_ASSERT(slate_set(&map, "short", (void*)5), SLATE_OK, "an inline key ignores the allocator");
+    ATT_ASSERT(slate_set(&map, "short", (void*)5, NULL), SLATE_OK,
+        "an inline key ignores the allocator");
     ATT_ASSERT(test_alloc_failed(), 0, "an inline insert attempts no allocation");
-    ATT_ASSERT(slate_set(&map, "a long key that needs the heap", (void*)6), SLATE_ERROR_ALLOC,
+    ATT_ASSERT(slate_set(&map, "a long key that needs the heap", (void*)6, NULL), SLATE_ERROR_ALLOC,
         "a heap key fails when its allocation fails");
     ATT_ASSERT(slate_get(&map, "a long key that needs the heap", NULL), SLATE_ERROR_NOT_FOUND,
         "a failed heap insert leaves the key absent");
     test_alloc_fail_at(0);
 
-    ATT_ASSERT(slate_delete(&map, "twelve bytes"), SLATE_OK, "a heap key is deleted");
+    ATT_ASSERT(slate_delete(&map, "twelve bytes", NULL), SLATE_OK, "a heap key is deleted");
     ATT_ASSERT(test_alloc_live(), live, "deleting a heap key frees its copy");
-    ATT_ASSERT(slate_delete(&map, "elevenbytes"), SLATE_OK, "an inline key is deleted");
+    ATT_ASSERT(slate_delete(&map, "elevenbytes", NULL), SLATE_OK, "an inline key is deleted");
     ATT_ASSERT(test_alloc_live(), live, "deleting an inline key frees nothing");
     ATT_ASSERT(slate_get(&map, "elevenbytes", &value), SLATE_ERROR_NOT_FOUND,
         "a deleted inline key is gone");
@@ -75,7 +78,7 @@ ATT_TEST(inline_boundary) {
     for(uint32_t length = 0; length < sizeof(key) - 1; ++length) {
         memset(key, 'a' + (int)length, length);
 
-        if(slate_set_bytes(&map, key, length, (void*)(uintptr_t)(length + 1)) != SLATE_OK) {
+        if(slate_set_bytes(&map, key, length, SLATE_FROM_UINT(length + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -86,7 +89,7 @@ ATT_TEST(inline_boundary) {
         memset(key, 'a' + (int)length, length);
 
         if(slate_get_bytes(&map, key, length, &value) != SLATE_OK
-            || value != (void*)(uintptr_t)(length + 1)) {
+            || value != SLATE_FROM_UINT(length + 1)) {
             ++failed;
         }
     }
@@ -111,8 +114,8 @@ ATT_TEST(inline_structural) {
     for(int i = 0; i < INLINE_KEYS; ++i) {
         snprintf(key, sizeof(key), "a key long enough for the heap %d", i);
 
-        if(slate_set_u64(&map, (uint64_t)i, (void*)(uintptr_t)(i + 1)) != SLATE_OK
-            || slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set_u64(&map, (uint64_t)i, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK
+            || slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -124,7 +127,8 @@ ATT_TEST(inline_structural) {
     for(int i = 0; i < INLINE_KEYS; i += 2) {
         snprintf(key, sizeof(key), "a key long enough for the heap %d", i);
 
-        if(slate_delete_u64(&map, (uint64_t)i) != SLATE_OK || slate_delete(&map, key) != SLATE_OK) {
+        if(slate_delete_u64(&map, (uint64_t)i, NULL) != SLATE_OK
+            || slate_delete(&map, key, NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -143,7 +147,7 @@ ATT_TEST(inline_structural) {
 
         if(slate_get_u64(&copy, (uint64_t)i, &number) != expect
             || slate_get(&copy, key, &string) != expect
-            || (expect == SLATE_OK && (number != (void*)(uintptr_t)(i + 1) || string != number))) {
+            || (expect == SLATE_OK && (number != SLATE_FROM_UINT(i + 1) || string != number))) {
             ++failed;
         }
     }

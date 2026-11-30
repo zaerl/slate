@@ -42,7 +42,7 @@ ATT_TEST(compact) {
     for(int i = 0; i < COMPACT_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -54,7 +54,7 @@ ATT_TEST(compact) {
 
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_delete(&map, key) != SLATE_OK) {
+        if(slate_delete(&map, key, NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -79,7 +79,7 @@ ATT_TEST(compact) {
         int rc = slate_get(&map, key, &value);
 
         if(i % 10 == 0) {
-            if(rc != SLATE_OK || value != (void*)(uintptr_t)(i + 1)) {
+            if(rc != SLATE_OK || value != SLATE_FROM_UINT(i + 1)) {
                 ++failed;
             }
         } else if(rc != SLATE_ERROR_NOT_FOUND) {
@@ -90,22 +90,22 @@ ATT_TEST(compact) {
     ATT_ASSERT(failed, 0, "survivors keep their values and victims stay gone");
 
     // The compacted map keeps working: inserts, replaces, deletes.
-    ATT_ASSERT(slate_set(&map, "key-0", (void*)99), SLATE_OK, "a survivor can be replaced");
-    ATT_ASSERT(slate_set(&map, "fresh", (void*)100), SLATE_OK, "a new key can be inserted");
-    ATT_ASSERT(slate_delete(&map, "key-10"), SLATE_OK, "a survivor can be deleted");
+    ATT_ASSERT(slate_set(&map, "key-0", (void*)99, NULL), SLATE_OK, "a survivor can be replaced");
+    ATT_ASSERT(slate_set(&map, "fresh", (void*)100, NULL), SLATE_OK, "a new key can be inserted");
+    ATT_ASSERT(slate_delete(&map, "key-10", NULL), SLATE_OK, "a survivor can be deleted");
     ATT_ASSERT(slate_length(&map), COMPACT_KEYS / 10, "the length stays consistent");
 
     // Deleting everything and compacting returns to the lazy empty state.
     for(int i = 0; i < COMPACT_KEYS; i += 10) {
         snprintf(key, sizeof(key), "key-%d", i);
-        slate_delete(&map, key);
+        slate_delete(&map, key, NULL);
     }
 
-    slate_delete(&map, "fresh");
+    slate_delete(&map, "fresh", NULL);
     ATT_ASSERT(slate_length(&map), 0, "the map empties completely");
     ATT_ASSERT(slate_compact(&map), SLATE_OK, "compacting an empty map succeeds");
     ATT_ASSERT(map.dir_length, 0, "an empty compaction releases the directory");
-    ATT_ASSERT(slate_set(&map, "again", (void*)1), SLATE_OK, "the emptied map still works");
+    ATT_ASSERT(slate_set(&map, "again", (void*)1, NULL), SLATE_OK, "the emptied map still works");
 
     ATT_ASSERT_NE(slate_free(&map), SLATE_ERROR_INVALID, "slate free should not fail");
 }

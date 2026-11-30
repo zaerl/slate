@@ -18,9 +18,9 @@ typedef struct alias_visits_s {
     int visited;
 } alias_visits_s;
 
-static int alias_visit(const char* key, uint32_t key_length, void* value, void* data) {
+static int alias_visit(const char* key, uint32_t key_length, void** value, void* data) {
     alias_visits_s* visits = (alias_visits_s*)data;
-    uint64_t number = (uint64_t)(uintptr_t)value - 1;
+    uint64_t number = (uint64_t)SLATE_TO_UINT(*value) - 1;
 
     (void)key;
     (void)key_length;
@@ -35,13 +35,13 @@ static int alias_visit(const char* key, uint32_t key_length, void* value, void* 
 }
 
 // Selects keys whose value is odd, i.e. even keys (values are key + 1).
-static int alias_select_even(const char* key, uint32_t key_length, void* value, void* data) {
+static int alias_select_even(const char* key, uint32_t key_length, void** value, void* data) {
     (void)key;
     (void)key_length;
 
     ++*(int*)data;
 
-    return ((uintptr_t)value & 1) != 0;
+    return (SLATE_TO_UINT(*value) & 1) != 0;
 }
 
 // The directory aliases a table across several entries until that table splits. Every whole-map
@@ -102,7 +102,8 @@ ATT_TEST(alias) {
     ATT_ASSERT(slate_clear(&copy), SLATE_OK, "an aliased map clears");
     ATT_ASSERT(test_has_alias(&copy), 1, "clearing keeps the aliasing");
     ATT_ASSERT(test_check(&copy), 0, "the cleared map is sound");
-    ATT_ASSERT(slate_set_u64(&copy, 1, (void*)1), SLATE_OK, "the cleared map accepts inserts");
+    ATT_ASSERT(slate_set_u64(&copy, 1, (void*)1, NULL), SLATE_OK,
+        "the cleared map accepts inserts");
     ATT_ASSERT_NE(slate_free(&copy), SLATE_ERROR_INVALID, "freeing the clone works");
 
     // Compaction rebuilds an aliased map into a fresh layout with the same entries.
@@ -116,7 +117,7 @@ ATT_TEST(alias) {
     int broken = 0;
 
     for(int i = 0; i < 5000; ++i) {
-        slate_set_u64(&map, next, (void*)(uintptr_t)(next + 1));
+        slate_set_u64(&map, next, SLATE_FROM_UINT(next + 1), NULL);
         ++next;
 
         if(i % 250 == 0) {

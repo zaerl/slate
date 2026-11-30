@@ -39,7 +39,7 @@ ATT_TEST(probe) {
         slate_reserve(&map, 14);
 
         for(uint64_t key = 0; full < 0 && map.dir[0]->grow_left > 1; ++key) {
-            slate_set_u64(&map, key, (void*)(uintptr_t)(key + 1));
+            slate_set_u64(&map, key, SLATE_FROM_UINT(key + 1), NULL);
 
             // The other group must hold a key too, or the test has nothing to delete from it. With
             // an unlucky seed the first eight keys all land in one group, so keep inserting.
@@ -74,9 +74,9 @@ ATT_TEST(probe) {
     for(int i = 0; i < 8; ++i) {
         if((uint8_t)(other->ctrl >> (i * 8)) != 0x80) {
             // Every value is its key plus one, so the slot names its key without reading it.
-            uint64_t key = (uint64_t)(uintptr_t)other->slots[i].value - 1;
+            uint64_t key = (uint64_t)SLATE_TO_UINT(other->slots[i].value) - 1;
 
-            ATT_ASSERT(slate_delete_u64(&map, key), SLATE_OK,
+            ATT_ASSERT(slate_delete_u64(&map, key, NULL), SLATE_OK,
                 "a key in a group with room is deleted");
 
             break;
@@ -89,7 +89,7 @@ ATT_TEST(probe) {
     // A slot in the full group becomes a tombstone and stays out of the budget.
     slate_slot_s* victim = &table->groups[full].slots[3];
 
-    ATT_ASSERT(slate_delete_u64(&map, (uint64_t)(uintptr_t)victim->value - 1), SLATE_OK,
+    ATT_ASSERT(slate_delete_u64(&map, (uint64_t)SLATE_TO_UINT(victim->value) - 1, NULL), SLATE_OK,
         "a key in a full group is deleted");
     ATT_ASSERT(probe_count(table, 0xFE), 1, "deleting from a full group leaves a tombstone");
     ATT_ASSERT(table->grow_left, budget + 1, "a tombstone does not return to the budget");
@@ -100,7 +100,7 @@ ATT_TEST(probe) {
     uint64_t key = 1000;
 
     while(map.dir[0]->capacity == 16) {
-        slate_set_u64(&map, key++, (void*)1);
+        slate_set_u64(&map, key++, (void*)1, NULL);
     }
 
     ATT_ASSERT(probe_count(map.dir[0], 0xFE), 0, "growing the table drops its tombstones");
@@ -112,9 +112,9 @@ ATT_TEST(probe) {
     // full pass, and an insert reuses a tombstone.
     slate(&map);
     slate_reserve(&map, 14);
-    slate_set(&map, "a", (void*)1);
-    slate_set(&map, "b", (void*)2);
-    slate_set(&map, "c", (void*)3);
+    slate_set(&map, "a", (void*)1, NULL);
+    slate_set(&map, "b", (void*)2, NULL);
+    slate_set(&map, "c", (void*)3, NULL);
 
     table = map.dir[0];
 
@@ -131,18 +131,18 @@ ATT_TEST(probe) {
     ATT_ASSERT(probe_count(table, 0x80), 0, "the table has no empty slot left");
     ATT_ASSERT(slate_get(&map, "missing", &value), SLATE_ERROR_NOT_FOUND,
         "a lookup without empty slots ends after one full probe");
-    ATT_ASSERT(slate_delete(&map, "missing"), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete(&map, "missing", NULL), SLATE_ERROR_NOT_FOUND,
         "a deletion without empty slots ends after one full probe");
     ATT_ASSERT(slate_get(&map, "b", &value), SLATE_OK, "existing keys are still found");
     ATT_ASSERT(value == (void*)2, 1, "existing keys keep their values");
-    ATT_ASSERT(slate_set(&map, "d", (void*)4), SLATE_OK,
+    ATT_ASSERT(slate_set(&map, "d", (void*)4, NULL), SLATE_OK,
         "an insert without empty slots reuses a tombstone");
     ATT_ASSERT(probe_count(table, 0xFE), 12, "the insert consumed one tombstone");
     ATT_ASSERT(slate_get(&map, "d", &value), SLATE_OK, "the reused slot is found");
     ATT_ASSERT(value == (void*)4, 1, "the reused slot holds its value");
-    ATT_ASSERT(slate_set(&map, "a", (void*)5), SLATE_OK, "replacing still finds the key");
+    ATT_ASSERT(slate_set(&map, "a", (void*)5, NULL), SLATE_OK, "replacing still finds the key");
     ATT_ASSERT(slate_length(&map), 4, "the length counts the reused slot");
-    ATT_ASSERT(slate_delete(&map, "c"), SLATE_OK, "a key is deleted without empty slots");
+    ATT_ASSERT(slate_delete(&map, "c", NULL), SLATE_OK, "a key is deleted without empty slots");
     ATT_ASSERT(probe_count(table, 0xFE), 13, "a deletion without empty slots leaves a tombstone");
     ATT_ASSERT(test_check(&map), 0, "the map stays sound without empty slots");
 

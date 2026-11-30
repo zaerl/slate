@@ -13,7 +13,7 @@
 
 // Checks that every key `slate_each` reports for an integer entry has the 10-byte encoding: a NUL,
 // then 'i' or 'u'.
-static int integer_check_encoding(const char* key, uint32_t key_length, void* value, void* data) {
+static int integer_check_encoding(const char* key, uint32_t key_length, void** value, void* data) {
     (void)value;
 
     if(key_length == 10 && key[0] == '\0' && (key[1] == 'i' || key[1] == 'u')) {
@@ -37,11 +37,11 @@ ATT_TEST(integer_keys) {
     int failed = 0;
 
     for(int i = 0; i < signed_count; ++i) {
-        failed += slate_set_i64(&map, signed_keys[i], (void*)(uintptr_t)(100 + i)) != SLATE_OK;
+        failed += slate_set_i64(&map, signed_keys[i], SLATE_FROM_UINT(100 + i), NULL) != SLATE_OK;
     }
 
     for(int i = 0; i < unsigned_count; ++i) {
-        failed += slate_set_u64(&map, unsigned_keys[i], (void*)(uintptr_t)(200 + i)) != SLATE_OK;
+        failed += slate_set_u64(&map, unsigned_keys[i], SLATE_FROM_UINT(200 + i), NULL) != SLATE_OK;
     }
 
     ATT_ASSERT(failed, 0, "boundary integer keys are stored");
@@ -55,12 +55,12 @@ ATT_TEST(integer_keys) {
 
     for(int i = 0; i < signed_count; ++i) {
         failed += slate_get_i64(&map, signed_keys[i], &value) != SLATE_OK
-            || value != (void*)(uintptr_t)(100 + i);
+            || value != SLATE_FROM_UINT(100 + i);
     }
 
     for(int i = 0; i < unsigned_count; ++i) {
         failed += slate_get_u64(&map, unsigned_keys[i], &value) != SLATE_OK
-            || value != (void*)(uintptr_t)(200 + i);
+            || value != SLATE_FROM_UINT(200 + i);
     }
 
     ATT_ASSERT(failed, 0, "every boundary key holds its own value");
@@ -72,16 +72,16 @@ ATT_TEST(integer_keys) {
         "iteration reports integer keys in their 10-byte encoding");
 
     // Deleting from one keyspace never touches the other.
-    ATT_ASSERT(slate_delete_u64(&map, UINT64_MAX), SLATE_OK, "an unsigned key is deleted");
-    ATT_ASSERT(slate_delete_u64(&map, UINT64_MAX), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete_u64(&map, UINT64_MAX, NULL), SLATE_OK, "an unsigned key is deleted");
+    ATT_ASSERT(slate_delete_u64(&map, UINT64_MAX, NULL), SLATE_ERROR_NOT_FOUND,
         "a deleted unsigned key is gone");
     ATT_ASSERT(slate_get_i64(&map, -1, &value), SLATE_OK,
         "the signed key with the same bits survives");
-    ATT_ASSERT(slate_delete_i64(&map, 0), SLATE_OK, "signed zero is deleted");
+    ATT_ASSERT(slate_delete_i64(&map, 0, NULL), SLATE_OK, "signed zero is deleted");
     ATT_ASSERT(slate_get_u64(&map, 0, &value), SLATE_OK, "unsigned zero survives");
-    ATT_ASSERT(slate_delete_u64(&map, 12345), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete_u64(&map, 12345, NULL), SLATE_ERROR_NOT_FOUND,
         "deleting a missing unsigned key is not found");
-    ATT_ASSERT(slate_delete_i64(&map, 12345), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete_i64(&map, 12345, NULL), SLATE_ERROR_NOT_FOUND,
         "deleting a missing signed key is not found");
 
     // String keys can never collide with integer keys: strings have no NUL byte.
@@ -92,9 +92,9 @@ ATT_TEST(integer_keys) {
 
     for(int i = 0; i < 1000; ++i) {
         snprintf(text, sizeof(text), "%d", i);
-        failed += slate_set(&map, text, (void*)1) != SLATE_OK;
-        failed += slate_set_i64(&map, i, (void*)2) != SLATE_OK;
-        failed += slate_set_u64(&map, (uint64_t)i, (void*)3) != SLATE_OK;
+        failed += slate_set(&map, text, (void*)1, NULL) != SLATE_OK;
+        failed += slate_set_i64(&map, i, (void*)2, NULL) != SLATE_OK;
+        failed += slate_set_u64(&map, (uint64_t)i, (void*)3, NULL) != SLATE_OK;
     }
 
     ATT_ASSERT(failed, 0, "the same number in three keyspaces is stored");

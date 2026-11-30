@@ -37,7 +37,7 @@ ATT_TEST(reserve) {
     for(int i = 0; i < 1000; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -59,7 +59,7 @@ ATT_TEST(reserve) {
     for(int i = 0; i < 1000; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_get(&map, key, &value) != SLATE_OK || value != (void*)(uintptr_t)(i + 1)) {
+        if(slate_get(&map, key, &value) != SLATE_OK || value != SLATE_FROM_UINT(i + 1)) {
             ++failed;
         }
     }

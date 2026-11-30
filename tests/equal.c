@@ -33,7 +33,7 @@ ATT_TEST(equal) {
     for(int i = 0; i < EQUAL_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&first, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&first, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -43,7 +43,7 @@ ATT_TEST(equal) {
     for(int i = EQUAL_KEYS - 1; i >= 0; --i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&second, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&second, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -53,19 +53,19 @@ ATT_TEST(equal) {
     ATT_ASSERT(slate_equal(&second, &first), 1, "equality is symmetric");
 
     // One different value breaks equality, restoring it repairs it.
-    slate_set(&second, "key-7", (void*)999);
+    slate_set(&second, "key-7", (void*)999, NULL);
     ATT_ASSERT(slate_equal(&first, &second), 0, "a differing value breaks equality");
-    slate_set(&second, "key-7", (void*)8);
+    slate_set(&second, "key-7", (void*)8, NULL);
     ATT_ASSERT(slate_equal(&first, &second), 1, "restoring the value repairs equality");
 
     // Same length but one exchanged key is not equal.
-    slate_delete(&second, "key-9");
-    slate_set(&second, "other", (void*)10);
+    slate_delete(&second, "key-9", NULL);
+    slate_set(&second, "other", (void*)10, NULL);
     ATT_ASSERT(slate_length(&first), slate_length(&second), "the lengths still match");
     ATT_ASSERT(slate_equal(&first, &second), 0, "an exchanged key breaks equality");
 
     // Different lengths are never equal.
-    slate_delete(&second, "other");
+    slate_delete(&second, "other", NULL);
     ATT_ASSERT(slate_equal(&first, &second), 0, "different lengths are not equal");
 
     // A clone is equal until it diverges.
@@ -73,7 +73,7 @@ ATT_TEST(equal) {
 
     ATT_ASSERT(slate_clone(&copy, &first), SLATE_OK, "cloning for comparison works");
     ATT_ASSERT(slate_equal(&first, &copy), 1, "a clone equals its source");
-    slate_delete(&copy, "key-0");
+    slate_delete(&copy, "key-0", NULL);
     ATT_ASSERT(slate_equal(&first, &copy), 0, "a diverged clone is no longer equal");
 
     ATT_ASSERT_NE(slate_free(&copy), SLATE_ERROR_INVALID, "freeing the clone works");

@@ -27,7 +27,7 @@ ATT_TEST(clear) {
     for(int i = 0; i < CLEAR_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -48,7 +48,7 @@ ATT_TEST(clear) {
     ATT_ASSERT_NE(map.seed, seed_before, "clearing rotates the seed");
     ATT_ASSERT(slate_get(&map, "key-0", &value), SLATE_ERROR_NOT_FOUND,
         "a cleared key is no longer found");
-    ATT_ASSERT(slate_delete(&map, "key-1"), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete(&map, "key-1", NULL), SLATE_ERROR_NOT_FOUND,
         "a cleared key cannot be deleted");
 
     // The retained capacity absorbs a refill, and every value comes back.
@@ -57,7 +57,7 @@ ATT_TEST(clear) {
     for(int i = 0; i < CLEAR_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 7)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 7), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -70,7 +70,7 @@ ATT_TEST(clear) {
     for(int i = 0; i < CLEAR_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_get(&map, key, &value) != SLATE_OK || value != (void*)(uintptr_t)(i + 7)) {
+        if(slate_get(&map, key, &value) != SLATE_OK || value != SLATE_FROM_UINT(i + 7)) {
             ++failed;
         }
     }

@@ -53,11 +53,11 @@ static int alloc_sweep(slate_s* source, alloc_op_fn op, void* data, int* steps) 
 }
 
 static int op_set(slate_s* map, void* data) {
-    return slate_set(map, (const char*)data, (void*)7);
+    return slate_set(map, (const char*)data, (void*)7, NULL);
 }
 
 static int op_set_u64(slate_s* map, void* data) {
-    return slate_set_u64(map, *(uint64_t*)data, (void*)7);
+    return slate_set_u64(map, *(uint64_t*)data, (void*)7, NULL);
 }
 
 static int op_reserve(slate_s* map, void* data) {
@@ -81,7 +81,7 @@ static int op_clone(slate_s* map, void* data) {
             ++*(int*)data;
         }
     } else if(slate_length(&copy) != 0 || copy.dir != NULL || copy.dir_length != 0
-        || test_check(&copy) != 0 || slate_set(&copy, "usable", (void*)1) != SLATE_OK) {
+        || test_check(&copy) != 0 || slate_set(&copy, "usable", (void*)1, NULL) != SLATE_OK) {
         ++*(int*)data;
     }
 
@@ -137,7 +137,7 @@ ATT_TEST(alloc) {
     ATT_ASSERT(steps, 4, "the first insert makes four allocations");
 
     // A plain insert only copies the key, and an inline key not even that.
-    slate_set(&source, "the first key", (void*)1);
+    slate_set(&source, "the first key", (void*)1, NULL);
     ATT_ASSERT(alloc_sweep(&source, op_set, (void*)"the second key", &steps), 0,
         "a failed key copy leaves the map unchanged");
     ATT_ASSERT(steps, 1, "a plain insert makes one allocation");
@@ -155,7 +155,7 @@ ATT_TEST(alloc) {
     uint64_t key = 0;
 
     while(source.dir == NULL || source.dir[0]->grow_left > 0) {
-        slate_set_u64(&source, key++, (void*)1);
+        slate_set_u64(&source, key++, (void*)1, NULL);
     }
 
     ATT_ASSERT(source.dir[0]->capacity, 8, "the table still has one group");
@@ -172,7 +172,7 @@ ATT_TEST(alloc) {
     key = 0;
 
     while(source.dir == NULL || source.dir[0]->capacity < 1024 || source.dir[0]->grow_left > 0) {
-        slate_set_u64(&source, key++, (void*)1);
+        slate_set_u64(&source, key++, (void*)1, NULL);
     }
 
     ATT_ASSERT(source.global_depth, 0, "the map has not split yet");
@@ -205,14 +205,14 @@ ATT_TEST(alloc) {
             slate_s probe;
 
             slate_clone(&probe, &source);
-            slate_set_u64(&probe, next, (void*)1);
+            slate_set_u64(&probe, next, (void*)1, NULL);
             found = probe.dir_length == source.dir_length
                 && alloc_tables(&probe) == alloc_tables(&source) + 1;
             slate_free(&probe);
         }
 
         if(!found) {
-            slate_set_u64(&source, next++, (void*)1);
+            slate_set_u64(&source, next++, (void*)1, NULL);
         }
     }
 
@@ -225,7 +225,7 @@ ATT_TEST(alloc) {
     // keeps the tables (they never merge) while keeping the clone sweep short.
     for(uint64_t i = 0; i < next; ++i) {
         if(i % 10 != 0) {
-            slate_delete_u64(&source, i);
+            slate_delete_u64(&source, i, NULL);
         }
     }
 
@@ -234,7 +234,7 @@ ATT_TEST(alloc) {
 
     for(int i = 0; i < 20; ++i) {
         snprintf(heap_key, sizeof(heap_key), "a heap key to clone %d", i);
-        slate_set(&source, heap_key, (void*)1);
+        slate_set(&source, heap_key, (void*)1, NULL);
     }
 
     ATT_ASSERT(test_has_alias(&source), 1, "the source is still aliased");
@@ -259,8 +259,8 @@ ATT_TEST(alloc) {
         "a failed reservation leaves the lazy map empty and usable");
     ATT_ASSERT(steps, 17, "reserving 5000 entries allocates a directory and 8 tables");
 
-    slate_set(&source, "drained", (void*)1);
-    slate_delete(&source, "drained");
+    slate_set(&source, "drained", (void*)1, NULL);
+    slate_delete(&source, "drained", NULL);
     ATT_ASSERT(alloc_sweep(&source, op_reserve, &count, &steps), 0,
         "a failed reservation leaves a drained map empty and usable");
     slate_free(&source);
@@ -280,7 +280,7 @@ ATT_TEST(alloc) {
 
         // Every value is its key plus one, so a slot names its key without reading it.
         for(key = 0; full < 0 && table->grow_left > 1; ++key) {
-            slate_set_u64(&source, key, (void*)(uintptr_t)(key + 1));
+            slate_set_u64(&source, key, SLATE_FROM_UINT(key + 1), NULL);
 
             for(int g = 0; g < 2; ++g) {
                 uint64_t ctrl = table->groups[g].ctrl;
@@ -294,14 +294,14 @@ ATT_TEST(alloc) {
         if(full >= 0) {
             slate_slot_s* victim = &table->groups[full].slots[0];
 
-            slate_delete_u64(&source, (uint64_t)(uintptr_t)victim->value - 1);
+            slate_delete_u64(&source, (uint64_t)SLATE_TO_UINT(victim->value) - 1, NULL);
 
             for(int candidate = 0; candidate < 100 && !found; ++candidate) {
                 slate_s probe;
 
                 snprintf(candidate_key, sizeof(candidate_key), "a tombstone reuser %d", candidate);
                 slate_clone(&probe, &source);
-                slate_set(&probe, candidate_key, (void*)1);
+                slate_set(&probe, candidate_key, (void*)1, NULL);
                 found = alloc_tombstones(&probe) == 0 && probe.dir[0]->capacity == 16;
                 slate_free(&probe);
             }

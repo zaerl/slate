@@ -17,23 +17,24 @@ ATT_TEST(delete) {
 
     slate(&map);
 
-    ATT_ASSERT(slate_delete(NULL, "key"), SLATE_ERROR_INVALID, "NULL slate delete fails");
-    ATT_ASSERT(slate_delete(&map, NULL), SLATE_ERROR_INVALID, "NULL key delete fails");
-    ATT_ASSERT(slate_delete(&map, "missing"), SLATE_ERROR_NOT_FOUND,
+    ATT_ASSERT(slate_delete(NULL, "key", NULL), SLATE_ERROR_INVALID, "NULL slate delete fails");
+    ATT_ASSERT(slate_delete(&map, NULL, NULL), SLATE_ERROR_INVALID, "NULL key delete fails");
+    ATT_ASSERT(slate_delete(&map, "missing", NULL), SLATE_ERROR_NOT_FOUND,
         "an empty slate has nothing to delete");
 
-    slate_set(&map, "key", (void*)42);
-    ATT_ASSERT(slate_delete(&map, "key"), SLATE_OK, "an inserted key is deleted");
+    slate_set(&map, "key", (void*)42, NULL);
+    ATT_ASSERT(slate_delete(&map, "key", NULL), SLATE_OK, "an inserted key is deleted");
     ATT_ASSERT(slate_length(&map), 0, "slate length drops back to 0");
     ATT_ASSERT(slate_get(&map, "key", &value), SLATE_ERROR_NOT_FOUND,
         "a deleted key is no longer found");
-    ATT_ASSERT(slate_delete(&map, "key"), SLATE_ERROR_NOT_FOUND, "deleting the same key twice fails");
+    ATT_ASSERT(slate_delete(&map, "key", NULL), SLATE_ERROR_NOT_FOUND,
+        "deleting the same key twice fails");
 
     // A deleted key can be inserted again with a new value.
-    slate_set(&map, "key", (void*)43);
+    slate_set(&map, "key", (void*)43, NULL);
     ATT_ASSERT(slate_get(&map, "key", &value), SLATE_OK, "a re-inserted key is found");
     ATT_ASSERT(value == (void*)43, 1, "the re-inserted value is returned");
-    ATT_ASSERT(slate_delete(&map, "key"), SLATE_OK, "the re-inserted key is deleted");
+    ATT_ASSERT(slate_delete(&map, "key", NULL), SLATE_OK, "the re-inserted key is deleted");
 
     // Delete every other key from a map that has grown and split, then verify survivors, victims,
     // and the length all agree.
@@ -43,7 +44,7 @@ ATT_TEST(delete) {
     for(int i = 0; i < DELETE_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != 0) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != 0) {
             ++failed;
         }
     }
@@ -55,7 +56,7 @@ ATT_TEST(delete) {
     for(int i = 0; i < DELETE_KEYS; i += 2) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_delete(&map, key) != 0) {
+        if(slate_delete(&map, key, NULL) != 0) {
             ++failed;
         }
     }
@@ -74,7 +75,7 @@ ATT_TEST(delete) {
             if(rc != 1) {
                 ++failed;
             }
-        } else if(rc != 0 || value != (void*)(uintptr_t)(i + 1)) {
+        } else if(rc != 0 || value != SLATE_FROM_UINT(i + 1)) {
             ++failed;
         }
     }
@@ -88,7 +89,7 @@ ATT_TEST(delete) {
     for(int i = 1; i < DELETE_KEYS; i += 2) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != 0) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != 0) {
             ++failed;
         }
     }
@@ -102,7 +103,7 @@ ATT_TEST(delete) {
     for(int i = 0; i < DELETE_KEYS; i += 2) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 100)) != 0) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 100), NULL) != 0) {
             ++failed;
         }
     }
@@ -118,7 +119,7 @@ ATT_TEST(delete) {
         for(int i = 0; i < DELETE_KEYS; i += 7) {
             snprintf(key, sizeof(key), "key-%d", i);
 
-            if(slate_delete(&map, key) != SLATE_OK) {
+            if(slate_delete(&map, key, NULL) != SLATE_OK) {
                 ++failed;
             }
         }
@@ -126,7 +127,7 @@ ATT_TEST(delete) {
         for(int i = 0; i < DELETE_KEYS; i += 7) {
             snprintf(key, sizeof(key), "key-%d", i);
 
-            if(slate_set(&map, key, (void*)(uintptr_t)(i + round)) != SLATE_OK) {
+            if(slate_set(&map, key, SLATE_FROM_UINT(i + round), NULL) != SLATE_OK) {
                 ++failed;
             }
         }
@@ -141,7 +142,7 @@ ATT_TEST(delete) {
     for(int i = 0; i < DELETE_KEYS; i += 7) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_get(&map, key, &value) != SLATE_OK || value != (void*)(uintptr_t)(i + 4)) {
+        if(slate_get(&map, key, &value) != SLATE_OK || value != SLATE_FROM_UINT(i + 4)) {
             ++failed;
         }
     }

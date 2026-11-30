@@ -79,8 +79,17 @@ typedef enum slate_error_e {
     // The operation succeeded.
     SLATE_OK = 0,
     // The key is not in the map.
-    SLATE_ERROR_NOT_FOUND = 1
+    SLATE_ERROR_NOT_FOUND = 1,
+    // The key was not in the map and `slate_ref` just added it with a NULL value.
+    SLATE_INSERTED = 2
 } slate_error_e;
+
+// Store an integer in a value and read it back. A value is pointer-sized, so any integer that fits
+// in `intptr_t` / `uintptr_t` round-trips without an allocation.
+#define SLATE_FROM_INT(n) ((void*)(intptr_t)(n))
+#define SLATE_FROM_UINT(n) ((void*)(uintptr_t)(n))
+#define SLATE_TO_INT(value) ((intptr_t)(value))
+#define SLATE_TO_UINT(value) ((uintptr_t)(value))
 
 // Initialize a map. Returns SLATE_OK on success or a negative error code on failure.
 SLATE_API int slate(slate_s* map);
@@ -102,47 +111,63 @@ SLATE_API int slate_clone(slate_s* destination, slate_s* source);
 // O(n): every entry is rehashed under a fresh seed.
 SLATE_API int slate_compact(slate_s* map);
 
-// Add a map element mapped at `key`. An arbitrary byte sequence of `key_length` bytes (embedded
-// NULs allowed, `key_length` 0 allowed). The string and integer functions below are wrappers around
-// these.
-SLATE_API int slate_set_bytes(slate_s* map, const void* key, uint32_t key_length, void* value);
+// Insert or replace the value mapped at `key`, an arbitrary byte sequence of `key_length` bytes
+// (embedded NULs allowed, `key_length` 0 allowed). The string and integer functions below are
+// wrappers around these.
+// When `previous` is not NULL it receives the value that was replaced, or NULL for a new key.
+SLATE_API int slate_set_bytes(slate_s* map, const void* key, uint32_t key_length, void* value,
+    void** previous);
 
 // Writes `*value` (when value is not NULL) and returns SLATE_OK if the key exists, an error code
 // otherwise.
 SLATE_API int slate_get_bytes(slate_s* map, const void* key, uint32_t key_length, void** value);
 
-// Delete the entry mapped at `key`. Returns SLATE_OK if the key was removed.
-SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_length);
+// Delete the entry mapped at `key`. Returns SLATE_OK if the key was removed, and then writes the
+// removed value to `*value` when value is not NULL.
+SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_length, void** value);
 
-// Add/get/delete a map element mapped at a NUL-terminated string key.
-SLATE_API int slate_set(slate_s* map, const char* key, void* value);
+// Find or insert `key` and point `*ref` at its value inside the map, like Go's internal
+// `mapassign` / `PutSlot` behind `m[k] op= v`. Returns SLATE_OK when the key existed and
+// SLATE_INSERTED when it was just added with a NULL value. Read or write `**ref` to use the entry
+// with a single lookup.
+// `*ref` is invalidated by the next call that modifies the map: growth, splits and compaction move
+// slots.
+SLATE_API int slate_ref_bytes(slate_s* map, const void* key, uint32_t key_length, void*** ref);
+
+// Set/get/delete/ref a map element mapped at a NUL-terminated string key.
+SLATE_API int slate_set(slate_s* map, const char* key, void* value, void** previous);
 SLATE_API int slate_get(slate_s* map, const char* key, void** value);
-SLATE_API int slate_delete(slate_s* map, const char* key);
+SLATE_API int slate_delete(slate_s* map, const char* key, void** value);
+SLATE_API int slate_ref(slate_s* map, const char* key, void*** ref);
 
 // Integer keys, stored as a canonical 10-byte encoding.
-SLATE_API int slate_set_i64(slate_s* map, int64_t key, void* value);
+SLATE_API int slate_set_i64(slate_s* map, int64_t key, void* value, void** previous);
 SLATE_API int slate_get_i64(slate_s* map, int64_t key, void** value);
-SLATE_API int slate_delete_i64(slate_s* map, int64_t key);
+SLATE_API int slate_delete_i64(slate_s* map, int64_t key, void** value);
+SLATE_API int slate_ref_i64(slate_s* map, int64_t key, void*** ref);
 
 // Unsigned integer keys, stored as a canonical 10-byte encoding.
-SLATE_API int slate_set_u64(slate_s* map, uint64_t key, void* value);
+SLATE_API int slate_set_u64(slate_s* map, uint64_t key, void* value, void** previous);
 SLATE_API int slate_get_u64(slate_s* map, uint64_t key, void** value);
-SLATE_API int slate_delete_u64(slate_s* map, uint64_t key);
+SLATE_API int slate_delete_u64(slate_s* map, uint64_t key, void** value);
+SLATE_API int slate_ref_u64(slate_s* map, uint64_t key, void*** ref);
 
-// Callback for `slate_each`: receives each key with its length, its value, and the caller's data
-// pointer. Keys set through the string functions are NUL-terminated. Keys set through the bytes or
-// integer functions may contain any byte.
+// Callback for `slate_each`: receives each key with its length, a pointer to its value inside the
+// map, and the caller's data pointer. Keys set through the string functions are NUL-terminated.
+// Keys set through the bytes or integer functions may contain any byte.
+// The callback may replace the entry's value by writing `*value`.
 // Return 0 to continue the iteration, any other value to stop it.
-typedef int (*slate_each_fn)(const char* key, uint32_t key_length, void* value, void* data);
+typedef int (*slate_each_fn)(const char* key, uint32_t key_length, void** value, void* data);
 
 // Call `callback` for every entry, in no guaranteed order. Returns SLATE_OK after visiting every
 // entry, or the callback's value if one stopped the iteration.
-// The callback must not modify the map.
+// The callback may write `*value` but must not insert or delete keys.
 SLATE_API int slate_each(slate_s* map, slate_each_fn callback, void* data);
 
-// Callback for `slate_delete_if`: return non-zero to delete the entry, 0 to keep it. The function
-// must not modify the map.
-typedef int (*slate_delete_if_fn)(const char* key, uint32_t key_length, void* value, void* data);
+// Callback for `slate_delete_if`: return non-zero to delete the entry, 0 to keep it. The map never
+// frees values, so release an owned value here before returning non-zero. The callback may write
+// `*value` of a kept entry but must not insert or delete keys.
+typedef int (*slate_delete_if_fn)(const char* key, uint32_t key_length, void** value, void* data);
 
 // Delete every entry the predicate selects, like Go's `maps.DeleteFunc`.
 SLATE_API int slate_delete_if(slate_s* map, slate_delete_if_fn callback, void* data);
@@ -1282,11 +1307,10 @@ SLATE_API int slate_clone(slate_s* destination, slate_s* source) {
     return SLATE_OK;
 }
 
-SLATE_API int slate_set_bytes(slate_s* map, const void* key, uint32_t key_length, void* value) {
-    if(!map || !key) {
-        return SLATE_ERROR_INVALID;
-    }
-
+// Find the slot of `key`, inserting it with a NULL value when absent. Returns SLATE_OK for an
+// existing key, SLATE_INSERTED for a new one, or a negative error with the map unchanged.
+static int slate_slot_assign(slate_s* map, const void* key, uint32_t key_length,
+    slate_slot_s** out) {
     if(map->dir_length == 0 || !map->dir) {
         if(slate_dir_alloc(map, 1, 1) != SLATE_OK) {
             return SLATE_ERROR_ALLOC;
@@ -1324,7 +1348,7 @@ retry:;
             int i = slate_ctz64(match) >> 3;
 
             if(slate_key_equal(&group->slots[i], key, key_length)) {
-                group->slots[i].value = value;
+                *out = &group->slots[i];
 
                 return SLATE_OK;
             }
@@ -1369,7 +1393,8 @@ retry:;
             }
 
             slate_ctrl_set(group, slot, h2);
-            group->slots[slot].value = value;
+            group->slots[slot].value = NULL;
+            *out = &group->slots[slot];
 
             ++table->used;
             ++map->used;
@@ -1379,7 +1404,7 @@ retry:;
                 --table->grow_left;
             }
 
-            return SLATE_OK;
+            return SLATE_INSERTED;
         }
 
         position = (position + probe + 1) & mask;
@@ -1392,16 +1417,56 @@ retry:;
         }
 
         slate_ctrl_set(deleted_group, deleted_slot, h2);
-        deleted_group->slots[deleted_slot].value = value;
+        deleted_group->slots[deleted_slot].value = NULL;
+        *out = &deleted_group->slots[deleted_slot];
 
         ++table->used;
         ++map->used;
 
-        return SLATE_OK;
+        return SLATE_INSERTED;
     }
 
     // Every group is full of occupied slots.
     return SLATE_ERROR_FULL;
+}
+
+SLATE_API int slate_set_bytes(slate_s* map, const void* key, uint32_t key_length, void* value,
+    void** previous) {
+    if(!map || !key) {
+        return SLATE_ERROR_INVALID;
+    }
+
+    slate_slot_s* slot = NULL;
+    int result = slate_slot_assign(map, key, key_length, &slot);
+
+    if(result < 0) {
+        return result;
+    }
+
+    if(previous) {
+        *previous = slot->value;
+    }
+
+    slot->value = value;
+
+    return SLATE_OK;
+}
+
+SLATE_API int slate_ref_bytes(slate_s* map, const void* key, uint32_t key_length, void*** ref) {
+    if(!map || !key || !ref) {
+        return SLATE_ERROR_INVALID;
+    }
+
+    slate_slot_s* slot = NULL;
+    int result = slate_slot_assign(map, key, key_length, &slot);
+
+    if(result < 0) {
+        return result;
+    }
+
+    *ref = &slot->value;
+
+    return result;
 }
 
 SLATE_API int slate_get_bytes(slate_s* map, const void* key, uint32_t key_length, void** value) {
@@ -1454,7 +1519,7 @@ SLATE_API int slate_get_bytes(slate_s* map, const void* key, uint32_t key_length
     return SLATE_ERROR_NOT_FOUND;
 }
 
-SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_length) {
+SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_length, void** value) {
     if(!map || !key) {
         return SLATE_ERROR_INVALID;
     }
@@ -1493,6 +1558,10 @@ SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_len
         }
 
         if(found >= 0) {
+            if(value) {
+                *value = group->slots[found].value;
+            }
+
             slate_slot_delete(map, table, group, found);
 
             return SLATE_OK;
@@ -1509,12 +1578,12 @@ SLATE_API int slate_delete_bytes(slate_s* map, const void* key, uint32_t key_len
     return SLATE_ERROR_NOT_FOUND;
 }
 
-SLATE_API int slate_set(slate_s* map, const char* key, void* value) {
+SLATE_API int slate_set(slate_s* map, const char* key, void* value, void** previous) {
     if(!map || !key) {
         return SLATE_ERROR_INVALID;
     }
 
-    return slate_set_bytes(map, key, (uint32_t)strlen(key), value);
+    return slate_set_bytes(map, key, (uint32_t)strlen(key), value, previous);
 }
 
 SLATE_API int slate_get(slate_s* map, const char* key, void** value) {
@@ -1525,19 +1594,27 @@ SLATE_API int slate_get(slate_s* map, const char* key, void** value) {
     return slate_get_bytes(map, key, (uint32_t)strlen(key), value);
 }
 
-SLATE_API int slate_delete(slate_s* map, const char* key) {
+SLATE_API int slate_delete(slate_s* map, const char* key, void** value) {
     if(!map || !key) {
         return SLATE_ERROR_INVALID;
     }
 
-    return slate_delete_bytes(map, key, (uint32_t)strlen(key));
+    return slate_delete_bytes(map, key, (uint32_t)strlen(key), value);
 }
 
-SLATE_API int slate_set_i64(slate_s* map, int64_t key, void* value) {
+SLATE_API int slate_ref(slate_s* map, const char* key, void*** ref) {
+    if(!map || !key) {
+        return SLATE_ERROR_INVALID;
+    }
+
+    return slate_ref_bytes(map, key, (uint32_t)strlen(key), ref);
+}
+
+SLATE_API int slate_set_i64(slate_s* map, int64_t key, void* value, void** previous) {
     unsigned char encoded[10];
     uint32_t length = slate_key_encode(encoded, 'i', (uint64_t)key);
 
-    return slate_set_bytes(map, encoded, length, value);
+    return slate_set_bytes(map, encoded, length, value, previous);
 }
 
 SLATE_API int slate_get_i64(slate_s* map, int64_t key, void** value) {
@@ -1547,18 +1624,25 @@ SLATE_API int slate_get_i64(slate_s* map, int64_t key, void** value) {
     return slate_get_bytes(map, encoded, length, value);
 }
 
-SLATE_API int slate_delete_i64(slate_s* map, int64_t key) {
+SLATE_API int slate_delete_i64(slate_s* map, int64_t key, void** value) {
     unsigned char encoded[10];
     uint32_t length = slate_key_encode(encoded, 'i', (uint64_t)key);
 
-    return slate_delete_bytes(map, encoded, length);
+    return slate_delete_bytes(map, encoded, length, value);
 }
 
-SLATE_API int slate_set_u64(slate_s* map, uint64_t key, void* value) {
+SLATE_API int slate_ref_i64(slate_s* map, int64_t key, void*** ref) {
+    unsigned char encoded[10];
+    uint32_t length = slate_key_encode(encoded, 'i', (uint64_t)key);
+
+    return slate_ref_bytes(map, encoded, length, ref);
+}
+
+SLATE_API int slate_set_u64(slate_s* map, uint64_t key, void* value, void** previous) {
     unsigned char encoded[10];
     uint32_t length = slate_key_encode(encoded, 'u', key);
 
-    return slate_set_bytes(map, encoded, length, value);
+    return slate_set_bytes(map, encoded, length, value, previous);
 }
 
 SLATE_API int slate_get_u64(slate_s* map, uint64_t key, void** value) {
@@ -1568,11 +1652,18 @@ SLATE_API int slate_get_u64(slate_s* map, uint64_t key, void** value) {
     return slate_get_bytes(map, encoded, length, value);
 }
 
-SLATE_API int slate_delete_u64(slate_s* map, uint64_t key) {
+SLATE_API int slate_delete_u64(slate_s* map, uint64_t key, void** value) {
     unsigned char encoded[10];
     uint32_t length = slate_key_encode(encoded, 'u', key);
 
-    return slate_delete_bytes(map, encoded, length);
+    return slate_delete_bytes(map, encoded, length, value);
+}
+
+SLATE_API int slate_ref_u64(slate_s* map, uint64_t key, void*** ref) {
+    unsigned char encoded[10];
+    uint32_t length = slate_key_encode(encoded, 'u', key);
+
+    return slate_ref_bytes(map, encoded, length, ref);
 }
 
 SLATE_API int slate_delete_if(slate_s* map, slate_delete_if_fn callback, void* data) {
@@ -1599,7 +1690,7 @@ SLATE_API int slate_delete_if(slate_s* map, slate_delete_if_fn callback, void* d
                 int i = slate_ctz64(occupied) >> 3;
                 slate_slot_s* slot = &group->slots[i];
 
-                if(callback(slate_slot_key(slot), slot->key_length, slot->value, data) != 0) {
+                if(callback(slate_slot_key(slot), slot->key_length, &slot->value, data) != 0) {
                     slate_slot_delete(map, table, group, i);
                 }
 
@@ -1673,8 +1764,8 @@ SLATE_API int slate_each(slate_s* map, slate_each_fn callback, void* data) {
 
             while(occupied) {
                 int i = slate_ctz64(occupied) >> 3;
-                const slate_slot_s* slot = &group->slots[i];
-                int stop = callback(slate_slot_key(slot), slot->key_length, slot->value, data);
+                slate_slot_s* slot = &group->slots[i];
+                int stop = callback(slate_slot_key(slot), slot->key_length, &slot->value, data);
 
                 // If the callback returns a non-zero value, stop iteration and return that value.
                 if(stop != 0) {

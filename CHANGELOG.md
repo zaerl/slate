@@ -8,8 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `slate_ref` / `slate_ref_bytes` / `slate_ref_i64` / `slate_ref_u64`: find or insert a key and get
+  a pointer to its stored value, plus the `SLATE_INSERTED` result code and the `SLATE_REF` macro.
+- `SLATE_FROM_INT` / `SLATE_FROM_UINT` / `SLATE_TO_INT` / `SLATE_TO_UINT` to store integers in
+  values.
 
 ### Changed
+- **Breaking:** the `slate_set*` functions and `SLATE_SET` take a `void** previous` that receives
+  the replaced value.
+- **Breaking:** the `slate_delete*` functions and `SLATE_DELETE` take a `void** value` that
+  receives the removed value.
+- **Breaking:** `slate_each_fn` and `slate_delete_if_fn` receive `void** value`, so callbacks can
+  rewrite values in place.
 
 ### Fixed
 

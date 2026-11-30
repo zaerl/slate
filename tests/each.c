@@ -20,9 +20,9 @@ typedef struct each_state_s {
 } each_state_s;
 
 // Marks each visited entry and checks the key text matches its value.
-static int each_visit(const char* key, uint32_t key_length, void* value, void* data) {
+static int each_visit(const char* key, uint32_t key_length, void** value, void* data) {
     each_state_s* state = (each_state_s*)data;
-    uintptr_t index = (uintptr_t)value;
+    uintptr_t index = SLATE_TO_UINT(*value);
     char expected[24];
 
     ++state->visits;
@@ -48,7 +48,7 @@ static int each_visit(const char* key, uint32_t key_length, void* value, void* d
 }
 
 // Stops the iteration with value 7 on the third visit.
-static int each_stop(const char* key, uint32_t key_length, void* value, void* data) {
+static int each_stop(const char* key, uint32_t key_length, void** value, void* data) {
     int* count = (int*)data;
 
     (void)key;
@@ -79,7 +79,7 @@ ATT_TEST(each) {
     for(int i = 0; i < EACH_KEYS; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_set(&map, key, (void*)(uintptr_t)(i + 1)) != SLATE_OK) {
+        if(slate_set(&map, key, SLATE_FROM_UINT(i + 1), NULL) != SLATE_OK) {
             ++failed;
         }
     }
@@ -112,7 +112,7 @@ ATT_TEST(each) {
     for(int i = 0; i < 100; ++i) {
         snprintf(key, sizeof(key), "key-%d", i);
 
-        if(slate_delete(&map, key) != SLATE_OK) {
+        if(slate_delete(&map, key, NULL) != SLATE_OK) {
             ++failed;
         }
     }

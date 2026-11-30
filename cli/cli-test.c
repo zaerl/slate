@@ -409,7 +409,7 @@ static void cli_delete_random(slate_s* map) {
                 }
 
                 memcpy(key, slate_slot_key(slot), slot->key_length);
-                slate_delete_bytes(map, key, slot->key_length);
+                slate_delete_bytes(map, key, slot->key_length, NULL);
 
                 return;
             }
@@ -464,7 +464,7 @@ int main(void) {
             for(uint64_t i = 0; i < count; ++i) {
                 number = cli_random();
 
-                if(slate_set_u64(&map, number, (void*)(uintptr_t)c) != SLATE_OK) {
+                if(slate_set_u64(&map, number, SLATE_FROM_UINT(c), NULL) != SLATE_OK) {
                     ++failed;
                 }
             }
@@ -549,7 +549,7 @@ int main(void) {
             uint64_t number = cli_random();
             uint64_t before = slate_length(&map);
 
-            if(slate_set_u64(&map, number, (void*)(uintptr_t)c) != SLATE_OK) {
+            if(slate_set_u64(&map, number, SLATE_FROM_UINT(c), NULL) != SLATE_OK) {
                 printf("insert failed, stopping\n");
 
                 break;
