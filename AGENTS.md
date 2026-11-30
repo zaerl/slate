@@ -16,6 +16,9 @@ are a contract, so keep them in sync with any behavior change.
 | `tests/helpers.c` | Counting allocator, failure injection, invariant checker (no tests of its own) |
 | `tests/attractor.h` | Vendored test framework ([attractor](https://github.com/zaerl/attractor)); do not edit |
 | `cli/cli-test.c` | Interactive visualizer that dumps tables/groups and live-checks invariants |
+| `CHANGELOG.md` | Keep a Changelog format; user-visible changes go under `[Unreleased]` |
+| `.clang-tidy` | Static-analysis checks run by `make tidy` |
+| `.github/workflows/tests.yml`, `Dockerfile` | CI (BSDs, Haiku, macOS, MinGW, MSVC) and the Alpine/gcc image |
 | `bin/` | Build output (gitignored); never edit or commit |
 
 ## Commands
@@ -24,14 +27,16 @@ are a contract, so keep them in sync with any behavior change.
 make test         # build and run the suite as C11   (bin/test)
 make test-cpp     # same sources compiled as C++17   (bin/test-cpp)
 make test-docker  # both, on Alpine/gcc inside Docker
-make cli          # build bin/cli-test (interactive; needs a TTY, so don't run it unattended)
+make cli          # build bin/cli-test (interactive; script it with: printf '3pv' | bin/cli-test)
+make tidy         # clang-tidy with .clang-tidy (finds Homebrew LLVM if not on PATH)
 make clean
 ```
 
 Always run **both** `make test` and `make test-cpp` after a change; a change is not done until both
-report all test cases valid with no compiler warnings. Flags are `-Wall -Wextra -Wshadow
--Wpointer-arith -Wvla -Wwrite-strings` with strict `-std=c11` / `-std=c++17` (no GNU extensions).
-On macOS `gcc` is Apple clang; Docker covers real gcc.
+report all test cases valid with no compiler warnings. Flags are `-Wall -Wextra
+-Wno-unused-parameter -Wshadow -Wpointer-arith -Wvla -Wwrite-strings` with strict `-std=c11` /
+`-std=c++17` (no GNU extensions). CI adds `-Werror` via `WARNINGS_AS_ERRORS=ON`; pass it locally to
+match. On macOS `gcc` is Apple clang; Docker covers real gcc.
 
 ## Writing tests
 
@@ -81,6 +86,12 @@ Match the existing code exactly:
 - **Ownership**: keys are copied and owned by the map; values are borrowed `void*` and never freed.
 - **Key encoding**: integer keys are a 10-byte form `\0`, tag (`'i'`/`'u'`), 8 value bytes, so they
   never collide with string keys. Changing it breaks `cli-test.c`, which mirrors it.
+- **Inline keys**: slots are 24 bytes (`key[12]`, `key_length`, `value`). Keys of up to
+  `SLATE_INLINE_KEY_MAX` (11) bytes, every integer key included, live in `key` with a trailing NUL;
+  longer keys are a NUL-terminated heap copy whose pointer is `memcpy`'d into `key`. Always read key
+  bytes through `slate_slot_key`, never `slot->key` directly, and free only when `key_length >
+  SLATE_INLINE_KEY_MAX` (`slate_key_release`). Growth, splits and compaction move slots whole and
+  never copy keys. `test_slot_key` in `tests/helpers.c` mirrors `slate_slot_key`; keep them in sync.
 - **Hash split**: xxHash64 → h1 = top 57 bits (directory, group, probe), h2 = low 7 bits
   (fingerprint). Control bytes: `0x80` empty, `0xFE` deleted, `0x00–0x7F` occupied.
 - **Tables**: power-of-two group counts, max 128 groups; growth at 7/8 load doubles groups, a full
@@ -111,3 +122,5 @@ little-endian oriented. Platform-specific code (entropy source, `ctz`, atomics) 
    reads, `cli/cli-test.c`.
 4. If a new macro or function belongs in the generic header, add both the `_Generic` and C++
    template branches in `src/slate-generic.h`.
+5. Add a line under `[Unreleased]` in `CHANGELOG.md`. When bumping the version, keep
+   `SLATE_VERSION_MAJOR/MINOR/REVISION` and the `SLATE_VERSION` string in `src/slate.h` in step.
