@@ -41,8 +41,14 @@ ATT_TEST(probe) {
         for(uint64_t key = 0; full < 0 && map.dir[0]->grow_left > 1; ++key) {
             slate_set_u64(&map, key, (void*)(uintptr_t)(key + 1));
 
+            // The other group must hold a key too, or the test has nothing to delete from it. With
+            // an unlucky seed the first eight keys all land in one group, so keep inserting.
             for(int g = 0; g < 2; ++g) {
-                if((map.dir[0]->groups[g].ctrl & 0x8080808080808080u) == 0) {
+                uint64_t ctrl = map.dir[0]->groups[g].ctrl;
+                uint64_t other_ctrl = map.dir[0]->groups[1 - g].ctrl;
+
+                if((ctrl & 0x8080808080808080u) == 0
+                    && (~other_ctrl & 0x8080808080808080u) != 0) {
                     full = g;
                 }
             }
